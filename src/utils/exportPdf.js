@@ -1,5 +1,5 @@
 // Use CJS/ES5 build — CRA 1 uglify cannot minify the package `es/` (e.g. `**`)
-import { toPng } from 'html-to-image/lib'
+import { toCanvas } from 'html-to-image/lib'
 import jsPDF from 'jspdf'
 import { saveWithDialog } from './saveFile'
 
@@ -27,6 +27,55 @@ function shouldIncludeNode(node) {
   return true
 }
 
+// Check only score items: a page number is not proof that the score rendered.
+// Stop at the first ink instead of reading the entire 4x A4 bitmap.
+function isBlankCapture(page, canvas) {
+  const items = page.querySelectorAll('[data-paginate-item="1"]')
+  const bounds = page.getBoundingClientRect()
+  const scaleX = canvas.width / bounds.width
+  const scaleY = canvas.height / bounds.height
+  let hasContent = false
+
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i]
+    if (!item.textContent.trim()) continue
+    hasContent = true
+    const rect = item.getBoundingClientRect()
+    if (!rect.width || !rect.height) continue
+    const { data } = canvas.getContext('2d').getImageData(
+      Math.floor((rect.left - bounds.left) * scaleX),
+      Math.floor((rect.top - bounds.top) * scaleY),
+      Math.ceil(rect.width * scaleX),
+      Math.ceil(rect.height * scaleY),
+    )
+    for (let j = 0; j < data.length; j += 4) {
+      if (data[j + 3] && (data[j] < 255 || data[j + 1] < 255 || data[j + 2] < 255)) {
+        return false
+      }
+    }
+  }
+  return hasContent
+}
+
+function renderPage(page, retry = true) {
+  return toCanvas(page, {
+    pixelRatio: 4,
+    backgroundColor: '#ffffff',
+    filter: shouldIncludeNode,
+  }).then((canvas) => {
+    try {
+      if (!isBlankCapture(page, canvas)) return canvas.toDataURL()
+      if (!retry) throw new Error('Не удалось отрисовать содержимое страницы для PDF')
+
+      // The SVG can load before its embedded fonts paint on a cold capture.
+      return new Promise(resolve => window.requestAnimationFrame(resolve))
+        .then(() => renderPage(page, false))
+    } finally {
+      canvas.width = 0
+    }
+  })
+}
+
 function capturePage(page) {
   const prevShadow = page.style.boxShadow
   const prevBorder = page.style.border
@@ -50,12 +99,7 @@ function capturePage(page) {
     : Promise.resolve()
 
   return fontsReady
-    .then(() => toPng(page, {
-      pixelRatio: 4,
-      backgroundColor: '#ffffff',
-      cacheBust: true,
-      filter: shouldIncludeNode,
-    }))
+    .then(() => renderPage(page))
     .then((dataUrl) => {
       restoreUi()
       return dataUrl
