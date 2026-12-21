@@ -31,12 +31,15 @@ import {
   DELETE_PARAGRAPH,
   SHOW_MODAL_DELETE_PARAGRAPH,
   HIDE_MODAL_DELETE_PARAGRAPH,
-  CHECK_PARAGRAPH_IS_EMPTY,
+  SET_PAPER_STYLE,
+  SET_STORAGE_ERROR,
   TOGGLE_SHOW_PAGINATION,
   TOGGLE_SHOW_DVOEZNAMENNIK,
   SET_INSERT_CARET,
   TOGGLE_MODAL_DELETE_PAGE,
   UNDO,
+  REDO,
+  ADD_COMPOSITION,
   SET_SELECTION,
   CLEAR_SELECTION,
   EXTEND_SELECTION,
@@ -86,17 +89,17 @@ export const checkError = symbolsForCheck => ({ type: CHECK_ERROR, payload: symb
 
 export const ErrorNoDefineSymbol = state => ({ type: ERROR_NO_DEFINE_SYMBOL, payload: state })
 
-export const showModalEdit = editableSyllable => ({ type: SHOW_MODAL_EDIT, payload: editableSyllable }) //eslint-disable-line
+export const showModalEdit = editableSyllable => ({ type: SHOW_MODAL_EDIT, payload: editableSyllable })  
 
 export const hideModal = state => ({ type: HIDE_MODAL, payload: state })
 
-export const changeSyllable = (indexOfChangingSyllable, syllable) => ({ type: CHANGE_SYLLABLE, payload: {indexOfChangingSyllable, syllable } }) //eslint-disable-line
+export const changeSyllable = (indexOfChangingSyllable, syllable) => ({ type: CHANGE_SYLLABLE, payload: {indexOfChangingSyllable, syllable } })  
 
-export const insertSyllable = (index, syllable) => ({ type: INSERT_SYLLABLE, payload: { index, syllable } }) // eslint-disable-line
+export const insertSyllable = (index, syllable) => ({ type: INSERT_SYLLABLE, payload: { index, syllable } })  
 
-export const createOptionsList = nameOfSymbol => ({ type: CREATE_OPTIONS_LIST, payload: nameOfSymbol }) // eslint-disable-line max-len
+export const createOptionsList = nameOfSymbol => ({ type: CREATE_OPTIONS_LIST, payload: nameOfSymbol })  
 
-export const showModalEditText = indexOfEditableText => ({ type: SHOW_MODAL_EDIT_TEXT, payload: indexOfEditableText }) // eslint-disable-line max-len
+export const showModalEditText = indexOfEditableText => ({ type: SHOW_MODAL_EDIT_TEXT, payload: indexOfEditableText })  
 
 export const hideModalEditText = state => ({ type: HIDE_MODAL_EDIT_TEXT, payload: state })
 
@@ -117,17 +120,19 @@ export const createToneList = state => ({ type: CREATE_TONE_LIST, payload: state
 
 export const getCompositions = state => ({ type: GET_COMPOSITIONS, payload: state })
 
-export const changeParagraph = paragraphIndex => ({ type: CHANGE_PARAGRAPH, payload: paragraphIndex }) // eslint-disable-line max-len
+export const changeParagraph = paragraphIndex => ({ type: CHANGE_PARAGRAPH, payload: paragraphIndex })  
 
-export const showModalDeleteParagraph = paragraphIndex => ({ type: SHOW_MODAL_DELETE_PARAGRAPH, payload: paragraphIndex }) // eslint-disable-line max-len
+export const showModalDeleteParagraph = paragraphIndex => ({ type: SHOW_MODAL_DELETE_PARAGRAPH, payload: paragraphIndex })  
 
-export const hideModalDeleteParagraph = state => ({ type: HIDE_MODAL_DELETE_PARAGRAPH, payload: state }) // eslint-disable-line max-len
+export const hideModalDeleteParagraph = state => ({ type: HIDE_MODAL_DELETE_PARAGRAPH, payload: state })  
 
-export const deleteParagraph = paragraphIndex => ({ type: DELETE_PARAGRAPH, payload: paragraphIndex }) // eslint-disable-line max-len
+export const deleteParagraph = paragraphIndex => ({ type: DELETE_PARAGRAPH, payload: paragraphIndex })  
 
-export const checkParagraphIsEmpty = state => ({ type: CHECK_PARAGRAPH_IS_EMPTY, payload: state }) // eslint-disable-line max-len
+export const setPaperStyle = (name, value) => ({ type: SET_PAPER_STYLE, payload: { name, value } })
 
-export const toggleShowPagination = state => ({ type: TOGGLE_SHOW_PAGINATION, payload: state }) // eslint-disable-line max-len
+export const setStorageError = message => ({ type: SET_STORAGE_ERROR, payload: message })
+
+export const toggleShowPagination = state => ({ type: TOGGLE_SHOW_PAGINATION, payload: state })  
 
 export const toggleShowDvoeznamennik = () => ({ type: TOGGLE_SHOW_DVOEZNAMENNIK })
 
@@ -136,9 +141,22 @@ export const setInsertCaret = (pageIndex, paragraphIndex, caretIndex) => ({
   payload: { pageIndex, paragraphIndex, caretIndex },
 })
 
-export const toggleModalDeletePage = pageIndex => ({ type: TOGGLE_MODAL_DELETE_PAGE, payload: pageIndex }) // eslint-disable-line max-len
+export const toggleModalDeletePage = pageIndex => ({ type: TOGGLE_MODAL_DELETE_PAGE, payload: pageIndex })  
 
 export const undo = () => ({ type: UNDO })
+
+export const redo = () => ({ type: REDO })
+
+export const addComposition = composition => ({
+  type: ADD_COMPOSITION,
+  payload: composition.value.map((value, index) => {
+    const notes = composition.valueNotes?.[index]
+    return {
+      type: 'KRUK', value, text: '-', name: composition.name,
+      notes: notes && notes !== '###' ? String(notes) : '', notesFixed: true,
+    }
+  }),
+})
 
 export const setSelection = selection => ({ type: SET_SELECTION, payload: selection })
 

@@ -3,7 +3,6 @@ import PropTypes from 'prop-types'
 import { bindActionCreators } from 'redux'
 import { connect } from 'react-redux'
 import { Button } from 'reactstrap'
-import { isNil } from 'lodash'
 
 import {
   moveSyllable,
@@ -15,7 +14,6 @@ import {
   changeParagraph,
   setSyllables,
   setInsertCaret,
-  checkParagraphIsEmpty,
   addSyllable,
   setSelection,
   clearSelection,
@@ -23,19 +21,10 @@ import {
   deleteSelection,
 } from '../../actions'
 
-import {
-  Bucvica,
-  Text,
-  Syllable,
-} from '../../containers'
-
-import { Loading, getPageNum } from '../../utils'
-import {
-  resolveNotesString,
-  resolveParagraphNotesMap,
-  effectivePitchOf,
-} from '../../utils/resolveNotes'
-import { findSpillElement, spillSyllablesToNextPage, flattenToOnePage, normalizeSyllables, mergeMelismaParagraphs } from '../../utils/paginateOverflow'
+import { getPageNum } from '../../utils'
+import { findSpillElement } from '../../utils/paginateOverflow'
+import { firstSheet, splitSheet } from '../../utils/sheetLayout'
+import ScoreFragment from './ScoreFragment'
 import {
   countFittingSyllables,
   remainingWidthOnLastRow,
@@ -48,16 +37,22 @@ import {
   parsePaginateItem,
 } from '../../utils/paperDragSelect'
 
-import {
-  RemovePageButton,
-  RemoveParagraphButton,
-  Paragraph,
-  InsertCaret,
-} from '../'
+import { RemovePageButton } from '../'
 
 import './style.css'
 
 class AreaOfSymbols extends Component {
+  state = { layouts: [] }
+
+  static getDerivedStateFromProps({ syllables, paperStyle, showDvoeznamennik }, previous) {
+    const restyle = previous.paperStyle !== paperStyle || previous.showDvoeznamennik !== showDvoeznamennik
+    if (!restyle && previous.syllables === syllables) return null
+    const layouts = syllables.map((page, index) => (
+      !restyle && previous.syllables[index] === page ? previous.layouts[index] : [firstSheet(page)]
+    ))
+    return { layouts, syllables, paperStyle, showDvoeznamennik }
+  }
+
   componentDidMount() {
     this.schedulePaginate()
     // Capture phase: bottom-panel inputs otherwise eat Ctrl+Z / Ctrl+C/V
@@ -65,13 +60,8 @@ class AreaOfSymbols extends Component {
   }
 
   componentDidUpdate(prevProps) {
-    if (this.styleLayoutChanged(prevProps, this.props)) {
-      // Font / staff height change: collapse to one page, then spill again
-      this.scheduleReflow()
-      return
-    }
-    // Content change — only push overflow forward
-    if (prevProps.syllables !== this.props.syllables && !this.paginating) {
+    if (prevProps.syllables !== this.props.syllables || prevProps.paperStyle !== this.props.paperStyle
+      || prevProps.showDvoeznamennik !== this.props.showDvoeznamennik) {
       this.schedulePaginate()
     }
   }
@@ -80,8 +70,6 @@ class AreaOfSymbols extends Component {
     window.removeEventListener('keydown', this.handlePaperKeyDown, true)
     document.removeEventListener('mousemove', this.handlePointerSelectMove)
     document.removeEventListener('mouseup', this.handlePointerSelectEnd)
-    if (this.paginateTimer) clearTimeout(this.paginateTimer)
-    if (this.reflowTimer) clearTimeout(this.reflowTimer)
   }
 
   /** Drag across syllables to select a range (same paragraph). */
@@ -312,7 +300,6 @@ class AreaOfSymbols extends Component {
       e.preventDefault()
       if (selection) {
         actions.deleteSelection()
-        actions.checkParagraphIsEmpty()
         return
       }
       if (key === 'Backspace') {
@@ -325,7 +312,6 @@ class AreaOfSymbols extends Component {
           pageIndex: currentPageNum,
           paragraphIndex: currentParagraphNum,
         })
-        actions.checkParagraphIsEmpty()
         return
       }
       if (caret >= paragraph.length) return
@@ -334,7 +320,6 @@ class AreaOfSymbols extends Component {
         pageIndex: currentPageNum,
         paragraphIndex: currentParagraphNum,
       })
-      actions.checkParagraphIsEmpty()
     }
   }
 
@@ -360,7 +345,7 @@ class AreaOfSymbols extends Component {
     const curPara = syllables[currentPageNum][currentParagraphNum]
     if (!Array.isArray(prevPara) || !Array.isArray(curPara) || !curPara.length) return
 
-    const prevEl = findParagraphElement(prevPageIdx, prevParaIdx)
+    const prevEl = findParagraphElement(prevPageIdx, prevParaIdx, true)
     const curEl = findParagraphElement(currentPageNum, currentParagraphNum)
     if (!prevEl || !curEl) {
       // DOM not ready — merge one syllable as fallback
@@ -393,9 +378,11 @@ class AreaOfSymbols extends Component {
 
   applyPullMove = (prevPageIdx, prevParaIdx, curPageIdx, curParaIdx, moveCount) => {
     const { syllables, actions } = this.props
-    const pages = JSON.parse(JSON.stringify(syllables))
+    const pages = syllables.slice()
+    pages[prevPageIdx] = syllables[prevPageIdx].slice()
+    if (prevPageIdx !== curPageIdx) pages[curPageIdx] = syllables[curPageIdx].slice()
     const prevPara = pages[prevPageIdx][prevParaIdx]
-    const curPara = pages[curPageIdx][curParaIdx]
+    const curPara = pages[curPageIdx][curParaIdx].slice()
     if (!Array.isArray(prevPara) || !Array.isArray(curPara)) return
 
     const n = Math.min(moveCount, curPara.length)
@@ -417,357 +404,99 @@ class AreaOfSymbols extends Component {
 
     actions.setSyllables(pages)
     actions.setInsertCaret(prevPageIdx, prevParaIdx, joinAt)
-    // Do NOT scheduleReflow here: flatten+re-spill rebuilds paragraphs and
-    // undoes the width-based pull. Page overflow is handled by the normal
-    // schedulePaginate from componentDidUpdate (forward spill only).
   }
 
-  styleLayoutChanged = (prev, next) => {
-    const prevVals = prev.form && prev.form.paperStyle && prev.form.paperStyle.values
-    const nextVals = next.form && next.form.paperStyle && next.form.paperStyle.values
-    const prevFont = prevVals && prevVals.fontSize
-    const nextFont = nextVals && nextVals.fontSize
-    const prevText = prevVals && prevVals.textSize
-    const nextText = nextVals && nextVals.textSize
-    const prevLineText = prevVals && prevVals.lineTextSize
-    const nextLineText = nextVals && nextVals.lineTextSize
-    const prevNotes = prevVals && prevVals.notesSize
-    const nextNotes = nextVals && nextVals.notesSize
-    const prevGap = prevVals && prevVals.staffTextGap
-    const nextGap = nextVals && nextVals.staffTextGap
-    const prevTitleGap = prevVals && prevVals.titleBannersGap
-    const nextTitleGap = nextVals && nextVals.titleBannersGap
-    // sizeOfBucvica is out-of-flow (absolute) — do not paginate on it
-    if (
-      prevFont !== nextFont
-      || prevText !== nextText
-      || prevLineText !== nextLineText
-      || prevNotes !== nextNotes
-      || prevGap !== nextGap
-      || prevTitleGap !== nextTitleGap
-    ) return true
-    if (prev.showDvoeznamennik !== next.showDvoeznamennik) return true
-    return false
-  }
-
+  // A new physical sheet requires another React commit before measuring it.
+  // This promise covers every pass, including edits arriving during layout.
   schedulePaginate = () => {
-    if (this.paginating) return
-    if (this.paginateTimer) clearTimeout(this.paginateTimer)
-    this.paginateTimer = setTimeout(this.runPaginate, 450)
+    this.dirty = true
+    if (!this.pendingLayout) {
+      this.pendingLayout = this.measureSheets().finally(() => { this.pendingLayout = null })
+    }
   }
 
-  scheduleReflow = () => {
-    this.pendingReflow = true
-    if (this.paginating) return
-    if (this.reflowTimer) clearTimeout(this.reflowTimer)
-    if (this.paginateTimer) clearTimeout(this.paginateTimer)
-    // Wait for staff / font size to paint before measuring
-    this.reflowTimer = setTimeout(this.runReflow, 500)
+  waitForLayout = async () => {
+    await this.pendingLayout
   }
 
-  finishPaginating = () => {
-    this.paginating = false
-    if (this.pendingCaretAfterReflow) {
-      const c = this.pendingCaretAfterReflow
-      this.pendingCaretAfterReflow = null
-      const { actions, syllables } = this.props
-      const page = syllables && syllables[c.pageIndex]
-      const para = page && page[c.paragraphIndex]
-      if (Array.isArray(para)) {
-        const at = Math.max(0, Math.min(c.caretIndex, para.length))
-        actions.setInsertCaret(c.pageIndex, c.paragraphIndex, at)
+  measureSheets = async () => {
+    while (this.dirty && this.paperAreaEl) {
+      await new Promise(resolve => window.requestAnimationFrame(resolve))
+      await document.fonts?.ready
+      if (!this.paperAreaEl) return
+      this.dirty = false
+      const { layouts, syllables } = this.state
+      const next = layouts.slice()
+      for (const element of this.paperAreaEl.querySelectorAll('.a4')) {
+        const part = findSpillElement(element)
+        if (!part) continue
+        const pageIndex = Number(element.dataset.page)
+        const sheetIndex = Number(element.dataset.sheet)
+        const sheets = layouts[pageIndex]
+        const split = splitSheet(syllables[pageIndex], sheets[sheetIndex],
+          Number(part.dataset.paragraph), Number(part.dataset.index))
+        if (!split) continue
+        next[pageIndex] = sheets.slice()
+        next[pageIndex].splice(sheetIndex, 1, ...split)
+        this.dirty = true
+        break
       }
-    }
-    if (this.pendingReflow) {
-      this.scheduleReflow()
-      return
-    }
-    this.schedulePaginate()
-  }
-
-  runReflow = () => {
-    if (this.paginating) {
-      this.pendingReflow = true
-      return
-    }
-    const { syllables, actions } = this.props
-    if (!Array.isArray(syllables) || !syllables.length) {
-      this.pendingReflow = false
-      return
-    }
-
-    const flat = mergeMelismaParagraphs(
-      normalizeSyllables(flattenToOnePage(syllables)),
-    )
-    this.pendingReflow = false
-    this.paginating = true
-    // Always re-measure after layout change, even if already one page
-    if (JSON.stringify(flat) !== JSON.stringify(syllables)) {
-      actions.setSyllables(flat, { skipHistory: true })
-    }
-    setTimeout(this.finishPaginating, 450)
-  }
-
-  runPaginate = () => {
-    if (this.paginating) return
-    const { syllables, actions } = this.props
-    if (!Array.isArray(syllables) || !syllables.length) return
-
-    const pageEls = document.querySelectorAll('.paperArea .a4')
-    let next = syllables
-    let changed = false
-
-    for (let pageIndex = 0; pageIndex < pageEls.length; pageIndex += 1) {
-      const spillEl = findSpillElement(pageEls[pageIndex])
-      if (!spillEl) continue
-
-      const paragraphIndex = parseInt(spillEl.getAttribute('data-paragraph'), 10)
-      const itemIndex = parseInt(spillEl.getAttribute('data-index'), 10)
-      if (Number.isNaN(paragraphIndex) || Number.isNaN(itemIndex)) continue
-
-      const spilled = spillSyllablesToNextPage(next, pageIndex, paragraphIndex, itemIndex)
-      if (!spilled) continue
-
-      // No-op guard (same structure)
-      if (JSON.stringify(spilled) === JSON.stringify(next)) continue
-
-      next = spilled
-      changed = true
-      break
-    }
-
-    if (changed) {
-      this.paginating = true
-      actions.setSyllables(next, { skipHistory: true })
-      setTimeout(this.finishPaginating, 500)
+      if (this.dirty) {
+        await new Promise(resolve => this.setState(
+          current => current.layouts === layouts ? { layouts: next } : null,
+          resolve,
+        ))
+      }
     }
   }
 
   renderPages = () => {
-    const { syllables, actions, showPagination, currentPageNum } = this.props
-    let pageTemplate = null
-
-    if (Array.isArray(syllables)) {
-      pageTemplate = syllables.map((item, pageIndex) => (
-        <React.Fragment key={pageIndex}>
-          <div className={ pageIndex === currentPageNum ? "a4 activePage" : "a4" } onClick={() => actions.changePage(pageIndex)}>
-            <RemovePageButton pageIndex={pageIndex} />
-            <div className="page">
-              {this.renderOnePage(item, pageIndex)}
-            </div>
-            <span className="pagination" style={{ display: showPagination ? 'inline' : 'none' }} dangerouslySetInnerHTML={{ __html: getPageNum(pageIndex) }} />
-          </div>
-        </React.Fragment>
-      ))
-    }
-    return pageTemplate
-  }
-
-  changeParagraph = (e, paragraphIndex) => {
-    const { actions } = this.props
-    actions.changeParagraph(paragraphIndex)
-  }
-
-  renderOnePage = (item, pageIndex) => {
-    const { currentPageNum, currentParagraphNum } = this.props
-    if (!Array.isArray(item)) return null
-    const syllablesTemplate = item.map((paragraph, paragraphIndex) => (
-      <div className="paragraphWrapper" key={`${pageIndex}-${paragraphIndex}`}>
-        <RemoveParagraphButton paragraphIndex={paragraphIndex} pageIndex={pageIndex} />
-        <Paragraph
-          className={pageIndex + '' + paragraphIndex === currentPageNum + '' + currentParagraphNum ? 'paragraph activeParagraph' : 'paragraph'}
-          onClick={e => this.changeParagraph(e, paragraphIndex)}
-          showDvoeznamennik={this.props.showDvoeznamennik}
-        >
-          {this.renderOneParagraph(paragraph, paragraphIndex, pageIndex)}
-        </Paragraph>
-      </div>
-    ))
-    return syllablesTemplate
-  }
-
-  /**
-   * Height of leading full-width TEXT rows before the first kruk/bucvica row.
-   * Bucvica is position:absolute at paragraph top — without this offset it sits
-   * under the title and grows into it when size increases.
-   */
-  bucvicaTopOffset = (paragraph) => {
-    const { form } = this.props
-    const values = form && form.paperStyle && form.paperStyle.values
-    const lineTextSize = Number((values && values.lineTextSize) || 24)
-    const titleGapRaw = values && values.titleBannersGap
-    const titleGap = titleGapRaw == null || titleGapRaw === '' ? 4 : Number(titleGapRaw)
-    // Count every TEXT before the first KRUK. Bucvica is out of flex flow, so
-    // it must not stop the scan — titles after the bucvica still push the kruk row down.
-    let textCount = 0
-    for (let i = 0; i < paragraph.length; i += 1) {
-      const item = paragraph[i]
-      if (!item) continue
-      if (item.type === 'KRUK') break
-      if (item.type === 'TEXT') textCount += 1
-    }
-    if (!textCount) return ''
-    // .text-line: fontSize pt × lineHeight 1.25 + margin-bottom titleBannersGap
-    return `calc(${textCount * lineTextSize * 1.25}pt + ${textCount * titleGap}px)`
-  }
-
-  renderOneParagraph = (paragraph, paragraphIndex, pageIndex) => {
-    const { actions, currentPageNum, currentParagraphNum, caretIndex } = this.props
-    if (!Array.isArray(paragraph)) return null
-
-    const nodes = []
-    const isCurrent =
-      pageIndex === currentPageNum && paragraphIndex === currentParagraphNum
-    const effectiveCaret = (caretIndex == null && isCurrent)
-      ? paragraph.length
-      : caretIndex
-    const bucTopOffset = this.bucvicaTopOffset(paragraph)
-
-    const notesMap = resolveParagraphNotesMap(paragraph)
-
-    // Build next-kruk context (right-to-left) for Syllable live resolve
-    const nextCtx = {}
-    {
-      let nextNotes = null
-      let nextPitch = null
-      for (let i = paragraph.length - 1; i >= 0; i -= 1) {
-        const item = paragraph[i]
-        if (!item || item.type !== 'KRUK') continue
-        nextCtx[i] = { nextNotes, nextPitch }
-        const notes = notesMap[i] || null
-        if (notes) {
-          nextNotes = notes
-          nextPitch = effectivePitchOf(item, notes)
-        } else if (item.pitch && item.pitch !== '-') {
-          nextPitch = item.pitch
-          nextNotes = null
-        }
-      }
-    }
-
-    let prevNotes = null
-    let prevPitch = null
-
-    paragraph.forEach((item, index) => {
-      const { value, text, type } = item
-      // Caret is drawn inside the item (absolute) — never as a flex sibling
-      const showCaretBefore = isCurrent && effectiveCaret === index
-
-      // Always a standalone initial — do not fold into the next kruk syllable
-      if (type === 'BUCVICA') {
-        nodes.push(
-          <Bucvica
-            text={text}
-            index={parseInt(index, 10)}
-            paragraphIndex={paragraphIndex}
-            pageIndex={pageIndex}
-            showCaretBefore={showCaretBefore}
-            topOffset={bucTopOffset}
-            key={`bucvica-${pageIndex}-${paragraphIndex}-${index}`}
-          />
-        )
-        return
-      }
-
-      if (type === 'KRUK') {
-        const resolvedNotes = notesMap[index] || item.notes
-        const { nextNotes, nextPitch } = nextCtx[index] || {}
-        nodes.push(
-          <Syllable
-            value={value}
-            text={text}
-            notes={resolvedNotes}
-            notesFixed={item.notesFixed}
-            name={item.name}
-            pitch={item.pitch}
-            opts={item.opts}
-            prevNotes={prevNotes}
-            prevPitch={prevPitch}
-            nextNotes={nextNotes}
-            nextPitch={nextPitch}
-            key={parseInt(index, 10)}
-            paragraphIndex={paragraphIndex}
-            pageIndex={pageIndex}
-            index={parseInt(index, 10)}
-            showCaretBefore={showCaretBefore}
-          />
-        )
-        prevNotes = resolveNotesString({
-          notes: resolvedNotes,
-          notesFixed: item.notesFixed,
-          value: item.value,
-          name: item.name,
-          pitch: item.pitch,
-          opts: item.opts,
-          prevNotes,
-          prevPitch,
-          nextNotes,
-          nextPitch,
-        }) || prevNotes
-        prevPitch = effectivePitchOf(item, prevNotes) || prevPitch
-        return
-      }
-
-      if (type === 'BREAK') {
-        nodes.push(
-          <div
-            className="break-wrap"
-            key={`break-${index}`}
-            data-page={pageIndex}
-            data-paragraph={paragraphIndex}
-            data-index={index}
-            onClick={(e) => {
-              e.stopPropagation()
-              actions.setInsertCaret(pageIndex, paragraphIndex, index + 1)
-            }}
-          >
-            {showCaretBefore ? <InsertCaret active /> : null}
-            <hr className="break" />
-          </div>
-        )
-        return
-      }
-
-      if (type === 'TEXT') {
-        nodes.push(
-          <Text
-            text={text}
-            pageIndex={pageIndex}
-            paragraphIndex={paragraphIndex}
-            index={parseInt(index, 10)}
-            setInsertCaret={actions.setInsertCaret}
-            showCaretBefore={showCaretBefore}
-            key={parseInt(`${pageIndex}${paragraphIndex}${index}`, 10)}
-          />
-        )
-      }
-    })
-
-    // Caret after the last item — zero-width marker, not a flex gap
-    if (isCurrent && effectiveCaret === paragraph.length) {
-      nodes.push(
-        <span className="insert-caret-end" key={`caret-end-${pageIndex}-${paragraphIndex}`}>
-          <InsertCaret active />
-        </span>
+    const { syllables, actions, showPagination, currentPageNum, currentParagraphNum, caretIndex,
+      showDvoeznamennik, paperStyle } = this.props
+    let number = 0
+    return this.state.layouts.map((sheets, pageIndex) => sheets.map((sheet, sheetIndex) => {
+      const page = syllables[pageIndex]
+      const caret = caretIndex ?? page[currentParagraphNum]?.length ?? 0
+      const active = pageIndex === currentPageNum && (
+        !page[currentParagraphNum] ? sheetIndex === sheets.length - 1 : sheet.some(part => (
+          part.paragraphIndex === currentParagraphNum && caret >= part.start
+          && (caret < part.end || part.end === page[currentParagraphNum].length)
+        ))
       )
-    }
-
-    return nodes
+      const last = sheet[sheet.length - 1]
+      return (
+        <div key={`${pageIndex}:${sheetIndex}`} className={active ? 'a4 activePage' : 'a4'}
+          data-page={pageIndex} data-sheet={sheetIndex}
+          onClick={() => last
+            ? actions.setInsertCaret(pageIndex, last.paragraphIndex, last.end)
+            : actions.changePage(pageIndex)}>
+          <RemovePageButton pageIndex={pageIndex} sheet={sheets.length > 1 ? sheet : null} />
+          <div className="page">
+            {sheet.map(part => (
+              <ScoreFragment
+                key={part.paragraphIndex}
+                {...part}
+                pageIndex={pageIndex}
+                paragraph={page[part.paragraphIndex]}
+                caret={active && part.paragraphIndex === currentParagraphNum ? caret : null}
+                actions={actions}
+                staff={showDvoeznamennik}
+                style={paperStyle}
+              />
+            ))}
+          </div>
+          <span className="pagination" style={{ display: showPagination ? 'inline' : 'none' }}
+            dangerouslySetInnerHTML={{ __html: getPageNum(number++) }} />
+        </div>
+      )
+    }))
   }
 
   render() {
-    const { form, actions } = this.props
-
-    if (isNil(form.paperStyle)) {
-      return <Loading />
-    }
-
-    const notesSize = (form.paperStyle.values && form.paperStyle.values.notesSize) || 100
-    const notesScale = Number(notesSize) / 100
-    const staffTextGap = form.paperStyle.values && form.paperStyle.values.staffTextGap
-    const gap = staffTextGap == null || staffTextGap === '' ? 16 : Number(staffTextGap)
-    const titleBannersGap = form.paperStyle.values && form.paperStyle.values.titleBannersGap
-    const titleGap = titleBannersGap == null || titleBannersGap === '' ? 4 : Number(titleBannersGap)
+    const { paperStyle, actions } = this.props
+    const notesScale = Number(paperStyle.notesSize) / 100
+    const gap = Number(paperStyle.staffTextGap)
+    const titleGap = Number(paperStyle.titleBannersGap)
 
     return (
       <div
@@ -792,7 +521,7 @@ class AreaOfSymbols extends Component {
               <Button
                 color="primary"
                 className="add-page"
-                onClick={actions.addPage}
+                onClick={() => actions.addPage()}
               >
                 Добавить страницу
               </Button>
@@ -805,7 +534,7 @@ class AreaOfSymbols extends Component {
 
 AreaOfSymbols.propTypes = {
   syllables: PropTypes.array,
-  form: PropTypes.object,
+  paperStyle: PropTypes.object.isRequired,
   actions: PropTypes.object,
   showPagination: PropTypes.bool,
   showDvoeznamennik: PropTypes.bool,
@@ -826,7 +555,6 @@ const mapDispatchToProps = dispatch => (
     changeParagraph,
     setSyllables,
     setInsertCaret,
-    checkParagraphIsEmpty,
     addSyllable,
     setSelection,
     clearSelection,
@@ -837,7 +565,7 @@ const mapDispatchToProps = dispatch => (
 
 const mapStateToProps = state => ({
   syllables: state.paper.syllables,
-  form: state.form,
+  paperStyle: state.paper.paperStyle,
   showModalEdit: state.paper.showModalEdit,
   showModalEditText: state.paper.showModalEditText,
   currentPageNum: state.paper.currentPageNum,
@@ -848,4 +576,4 @@ const mapStateToProps = state => ({
   selection: state.paper.selection,
 })
 
-export default connect(mapStateToProps, mapDispatchToProps)(AreaOfSymbols)
+export default connect(mapStateToProps, mapDispatchToProps, null, { forwardRef: true })(AreaOfSymbols)

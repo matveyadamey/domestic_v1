@@ -83,6 +83,15 @@ describe('musicMap', () => {
       expect(sharp.accidental).toBe(SMUFL.sharp)
     })
 
+    it('parses explicit naturals, unknown signs and mixed alphabets without shifting notes', () => {
+      const notes = parseHightsForBravura('Mn2?z1Мн5с6')
+      expect(notes.map(note => [note.char, note.accidental, note.dot])).toEqual([
+        [SMUFL.halfDown, null, null],
+        [SMUFL.quarterDown, null, SMUFL.dot],
+        [SMUFL.quarterUp, null, null],
+      ])
+    })
+
     it('stems high notes downward', () => {
       const high = parseHightsForBravura('V1')[0]
       expect(high.isDown).toBe(true)

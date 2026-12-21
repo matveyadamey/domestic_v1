@@ -1,5 +1,5 @@
 import React, { PureComponent } from 'react'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { connect } from 'react-redux'
 import ButtonRemove from '../../components/ButtonRemove'
 import InsertCaret from '../../components/InsertCaret'
@@ -20,24 +20,10 @@ class Text extends PureComponent {
       pageIndex,
       paragraphIndex,
       index,
-      selection,
-      caretIndex,
-      currentPageNum,
-      currentParagraphNum,
     } = this.props
     const nextCaret = index + 1
-    if (e.shiftKey && extendSel) {
-      const samePara = selection
-        && selection.pageIndex === pageIndex
-        && selection.paragraphIndex === paragraphIndex
-      const sameCaretPara = pageIndex === currentPageNum
-        && paragraphIndex === currentParagraphNum
-      const anchor = (samePara && selection.anchor != null)
-        ? selection.anchor
-        : (sameCaretPara && caretIndex != null ? caretIndex : index)
-      extendSel({
-        pageIndex, paragraphIndex, caretIndex: nextCaret, anchor,
-      })
+    if (e.shiftKey) {
+      extendSel({ pageIndex, paragraphIndex, caretIndex: nextCaret })
       return
     }
     if (setCaret) {
@@ -63,7 +49,7 @@ class Text extends PureComponent {
         >
           {showCaretBefore ? <InsertCaret active /> : null}
           {text}
-          <ButtonRemove index={index} pageIndex={pageIndex} className="text-remove-button" />
+          <ButtonRemove index={index} pageIndex={pageIndex} paragraphIndex={paragraphIndex} className="text-remove-button" />
         </div>
       </React.Fragment>
 
@@ -81,14 +67,7 @@ const mapStateToProps = (state, ownProps) => {
     && ownProps.index < sel.end
   )
   return {
-    lineTextSize: state.form
-      && state.form.paperStyle
-      && state.form.paperStyle.values
-      && state.form.paperStyle.values.lineTextSize,
-    selection: sel,
-    caretIndex: state.paper.caretIndex,
-    currentPageNum: state.paper.currentPageNum,
-    currentParagraphNum: state.paper.currentParagraphNum,
+    lineTextSize: state.paper.paperStyle.lineTextSize,
     selected,
   }
 }
@@ -110,10 +89,6 @@ Text.propTypes = {
   lineTextSize: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   showCaretBefore: PropTypes.bool,
   selected: PropTypes.bool,
-  selection: PropTypes.object,
-  caretIndex: PropTypes.number,
-  currentPageNum: PropTypes.number,
-  currentParagraphNum: PropTypes.number,
 }
 
 Text.defaultProps = {

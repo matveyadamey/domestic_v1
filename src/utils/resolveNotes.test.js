@@ -15,7 +15,9 @@ import {
   resolveEqualityNotes,
   resolveForwardEqualityNotes,
   resolveNotesString,
+  applyCompositionNotesToParagraph,
   resolveParagraphNotesMap,
+  resolveParagraphMusic,
   effectivePitchOf,
   enrichSyllableWithNotes,
   findPreviousKruk,
@@ -393,6 +395,55 @@ describe('resolveNotes', () => {
       expect(map[0]).toBe('с1н1с2')
       expect(map[1]).toBe('н4')
       expect(map[2]).toBe('г4')
+    })
+  })
+
+  describe('resolveParagraphMusic', () => {
+    it('reuses an immutable paragraph but refreshes shared signs when neighbours change', () => {
+      const forward = Object.freeze({ type: 'KRUK', name: 'Голубчик борзый', pitch: '-', notes: 'м4' })
+      const backward = Object.freeze({ ...forward, opts: ['Равенство'] })
+      const fixed = { type: 'KRUK', notesFixed: true, pitch: 'Фа', notes: 'н1с1' }
+      const paragraph = Object.freeze([forward, { type: 'TEXT', text: 'а' }, fixed, { type: 'BREAK' }, backward])
+      const map = resolveParagraphNotesMap(paragraph)
+      const music = resolveParagraphMusic(paragraph)
+      const offsets = notes => notes.map(note => note.offset)
+      // Forward uses the next explicit Фа, backward uses the last sounding Ми.
+      expect(music.map(offsets)).toEqual([[-1, 0], [], [-1, 0], [], [-1, 0]])
+      expect(music[0]).toBe(music[2])
+      expect(resolveParagraphMusic(paragraph)).toBe(music)
+      expect(resolveParagraphNotesMap(paragraph)).toBe(map)
+
+      const changed = [forward, { ...fixed, pitch: 'Соль', notes: 'г1н1' }, backward]
+      expect(resolveParagraphMusic(changed).map(offsets)).toEqual([[0, 1], [-2, -1], [-2, -1]])
+      expect(resolveParagraphMusic(paragraph).map(offsets)).toEqual([[-1, 0], [], [-1, 0], [], [-1, 0]])
+    })
+
+    it('keeps fixed silence and non-kruki aligned without falling back to the catalog', () => {
+      const sign = { type: 'KRUK', name: 'Голубчик борзый', pitch: 'Ми', notesFixed: true }
+      expect(resolveParagraphMusic([
+        sign, { ...sign, notes: '###' }, { type: 'BUCVICA', text: 'Я', notes: 'с1' },
+      ])).toEqual([[], [], []])
+    })
+
+    it('resolves an equality found only via a legacy glyph after a fixed melody', () => {
+      const paragraph = [
+        { type: 'KRUK', pitch: 'Соль', notes: 'м2', notesFixed: true },
+        { type: 'KRUK', value: "<span class='red'>ð+</span>N6" },
+      ]
+      const music = resolveParagraphMusic(paragraph)
+      expect(music[1].map(note => note.offset)).toEqual([1, 0])
+    })
+
+    it('matches a complete normalized попевка without replacing a chosen melody', () => {
+      const start = Object.freeze({ type: 'KRUK', value: "<span <span class='red'>ïá</span>W6" })
+      const middle = Object.freeze({ type: 'KRUK', value: 'S y', notes: 'М5', notesFixed: true })
+      const end = Object.freeze({ type: 'KRUK', value: 'S' })
+      const paragraph = Object.freeze([start, middle, end])
+      const music = resolveParagraphMusic(paragraph)
+      expect(music.map(notes => notes.map(note => note.offset))).toEqual([[0, -1, 0], [4.2], [-2]])
+      expect(resolveParagraphNotesMap(paragraph)).toEqual({ 0: 'с1н1с2', 1: 'М5', 2: 'г4' })
+      const interrupted = [start, middle, { type: 'TEXT', value: 'S' }, end]
+      expect(applyCompositionNotesToParagraph(interrupted)).toEqual(interrupted)
     })
   })
 

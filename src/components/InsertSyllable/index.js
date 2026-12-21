@@ -1,149 +1,45 @@
-import React, { Component } from 'react'
-import PropTypes from 'react-proptypes'
-import { bindActionCreators } from 'redux'
-import { connect } from 'react-redux'
-import { Field, reduxForm } from 'redux-form'
-import { values, isNil } from 'lodash'
-
+import React, { useId, useState } from 'react'
+import { useDispatch, useSelector } from 'react-redux'
 import {
-  getSymbols,
-  filterSymbolsByName,
-  filterSymbolsByOptions,
-  filterSymbolsByPitch,
-  removeLastSyllable,
-  createOptionsList,
-  createPitchList,
+  getSymbols, filterSymbolsByName, filterSymbolsByOptions, filterSymbolsByPitch,
+  createOptionsList, createPitchList,
 } from '../../actions'
-
-import {
-  RFReactSelect,
-  RFReactMultiSelect,
-  Loading,
-} from '../../utils'
-import { KRUKI } from '../../res/'
-
+import { KRUKI } from '../../res'
+import EditorSelect from '../EditorSelect'
 import './style.css'
 
-class InsertSyllable extends Component {
-  constructor(props) {
-    super(props)
+export default function InsertSyllable() {
+  const dispatch = useDispatch()
+  const id = useId()
+  const { options, pitchs } = useSelector(state => state.symbols)
+  const [name, setName] = useState(null)
+  const [modifiers, setModifiers] = useState([])
+  const [pitch, setPitch] = useState(null)
 
-    this.handleChangeName = this.handleChangeName.bind(this)
-    this.handleChangeOptions = this.handleChangeOptions.bind(this)
-    this.handleChangePitch = this.handleChangePitch.bind(this)
+  function changeOptions(items) {
+    setModifiers(items)
+    setPitch(null)
+    dispatch(filterSymbolsByOptions(items.map(item => item.label)))
+    dispatch(createPitchList())
   }
 
-  handleChangeName(item) {
-    if (isNil(item.label)) {
-      return
-    }
-    const { actions } = this.props
-    actions.getSymbols()
-    actions.filterSymbolsByName(item.label)
-    actions.filterSymbolsByOptions([])
-    actions.createOptionsList(item.label)
-    actions.createPitchList()
+  function changeName(item) {
+    setName(item)
+    dispatch(getSymbols())
+    dispatch(filterSymbolsByName(item.label))
+    dispatch(createOptionsList(item.label))
+    changeOptions([])
   }
 
-  handleChangeOptions(options) {
-    const { actions, syllableForInsert } = this.props
-
-    delete options.preventDefault // eslint-disable-line
-    const currentOptions = values(options).map(item => item.label)
-    actions.filterSymbolsByOptions(currentOptions)
-    actions.createPitchList()
-
-    if (isNil(syllableForInsert.values.pitch)) {
-      return
-    }
-
-    if (syllableForInsert.values.pitch.label !== '') {
-      actions.filterSymbolsByPitch(syllableForInsert.values.pitch.label)
-    }
-  }
-
-  handleChangePitch(item) {
-    const { actions } = this.props
-    actions.filterSymbolsByPitch(item.label)
-  }
-
-  render() {
-    const { symbols } = this.props
-    const options = symbols.options
-    const pitchs = symbols.pitchs
-    if (isNil(symbols)) return <Loading />
-    return (
-      <div className="inputForm">
-        <h4 className="text-left">Введите знамя</h4>
-        <div className="field">
-          <label htmlFor="Name">Крюк</label>
-          <Field
-            name="name"
-            list="symbols"
-            options={KRUKI}
-            onChange={this.handleChangeName}
-            component={RFReactSelect}
-            className="input"
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="Options">Опции</label>
-          <Field
-            name="options"
-            list="options"
-            options={options}
-            onChange={this.handleChangeOptions}
-            component={RFReactMultiSelect}
-            className="input"
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="Pitch">Помета</label>
-          <Field
-            name="pitch"
-            list="pitchs"
-            options={pitchs}
-            onChange={this.handleChangePitch}
-            component={RFReactSelect}
-            className="input"
-          />
-        </div>
-      </div>
-    )
-  }
-}
-
-const InsertSyllableWithForm = reduxForm({
-  form: 'syllableForInsert',
-})(InsertSyllable)
-
-const InitializeFromStateForm = connect(
-  () => ({
-    initialValues: { pitch: { label: '' } },
-  }),
-)(InsertSyllableWithForm)
-
-const mapStateToProps = state => ({
-  symbols: state.symbols,
-  syllableForInsert: state.form.syllableForInsert,
-})
-
-const mapDispatchToProps = dispatch => ({
-  actions: bindActionCreators({
-    getSymbols,
-    filterSymbolsByName,
-    filterSymbolsByOptions,
-    filterSymbolsByPitch,
-    removeLastSyllable,
-    createOptionsList,
-    createPitchList,
-  }, dispatch),
-})
-
-export default connect(mapStateToProps, mapDispatchToProps)(InitializeFromStateForm)
-
-InsertSyllable.propTypes = {
-  symbols: PropTypes.object,
-  actions: PropTypes.object,
-  syllableForInsert: PropTypes.object,
+  return (
+    <div className="inputForm">
+      <h4 className="text-left">Введите знамя</h4>
+      <EditorSelect id={`${id}-name`} label="Крюк" value={name} options={KRUKI} onChange={changeName} />
+      <EditorSelect id={`${id}-opts`} label="Опции" isMulti value={modifiers} options={options} onChange={changeOptions} />
+      <EditorSelect id={`${id}-pitch`} label="Помета" value={pitch} options={pitchs || []} onChange={(item) => {
+        setPitch(item)
+        dispatch(filterSymbolsByPitch(item.label))
+      }} />
+    </div>
+  )
 }

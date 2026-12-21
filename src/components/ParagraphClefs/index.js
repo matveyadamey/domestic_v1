@@ -114,10 +114,7 @@ ParagraphClefs.defaultProps = {
 }
 
 const mapStateToProps = state => ({
-  notesSize: state.form
-    && state.form.paperStyle
-    && state.form.paperStyle.values
-    && state.form.paperStyle.values.notesSize,
+  notesSize: state.paper.paperStyle.notesSize,
 })
 
 export default connect(mapStateToProps)(ParagraphClefs)

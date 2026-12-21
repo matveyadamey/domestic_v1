@@ -1,5 +1,5 @@
 import Select from 'react-select'
-import React, { Component } from 'react'
+import React from 'react'
 
 import './style.css'
 
@@ -10,7 +10,7 @@ const multiSelect = (field) => {
         name={field.name}
         {...field.input}
         className="field"
-        multi={true}
+        isMulti
         options={field.options}
       />
     </div>

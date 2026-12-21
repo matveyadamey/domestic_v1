@@ -58,11 +58,8 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
-      # CRA treats warnings as errors when CI=true; keep build informative but not blocked by legacy warnings
       - name: Production build
         run: npm run build
-        env:
-          CI: 'false'
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -72,9 +69,8 @@ jobs:
           retention-days: 7
 
   lint:
-    name: Lint (non-blocking)
+    name: Lint and typecheck
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -87,5 +83,5 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
-      - name: ESLint (src utils + reducers)
+      - name: ESLint and TypeScript
         run: npm run lint:ci

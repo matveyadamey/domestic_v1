@@ -1,10 +1,9 @@
-import React, { Component } from 'react'
+import React, { PureComponent } from 'react'
 import { connect } from 'react-redux'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { bindActionCreators } from 'redux'
 import MusicStaff from '../../components/MusicStaff'
 import InsertCaret from '../../components/InsertCaret'
-import { resolveNotesData } from '../../utils/resolveNotes'
 import { shouldSuppressItemClick } from '../../utils/paperDragSelect'
 import { syllableSizeStyle } from '../../utils/syllableSize'
 import { oldSlavonicFromKeyEvent } from '../../utils/bucvicaLetters'
@@ -19,20 +18,8 @@ import {
 
 import './style.css'
 
-function plainTextFromHtml(html) {
-  if (html == null || html === '') return ''
-  const raw = String(html)
-  if (raw.indexOf('<') === -1) return raw
-  if (typeof document === 'undefined') {
-    return raw.replace(/<[^>]+>/g, '')
-  }
-  const el = document.createElement('div')
-  el.innerHTML = raw
-  return el.textContent || el.innerText || ''
-}
-
 function isPlaceholderDash(text) {
-  const t = plainTextFromHtml(text).trim()
+  const t = (text || '').trim()
   return t === '' || t === '-' || t === '–' || t === '—'
 }
 
@@ -46,7 +33,7 @@ function placeCaretAtEnd(node) {
   sel.addRange(range)
 }
 
-class Syllable extends Component {
+class Syllable extends PureComponent {
   state = {
     editing: false,
   }
@@ -58,7 +45,7 @@ class Syllable extends Component {
   componentDidUpdate(prevProps, prevState) {
     if (this.state.editing && !prevState.editing && this.editRef) {
       // Melisma placeholder «-» is not real text — start empty so typing replaces it
-      const plain = plainTextFromHtml(this.props.text)
+      const plain = this.props.text || ''
       this.editRef.textContent = isPlaceholderDash(plain) ? '' : plain
       this.editRef.focus()
       placeCaretAtEnd(this.editRef)
@@ -88,7 +75,7 @@ class Syllable extends Component {
     if (!this.state.editing) return
     const { actions, index, pageIndex, paragraphIndex, text } = this.props
     let draft = this.readDraft().trim()
-    const prev = plainTextFromHtml(text)
+    const prev = text || ''
     // Cleared underlay → melisma placeholder «-»
     if (draft === '') {
       draft = '-'
@@ -192,24 +179,10 @@ class Syllable extends Component {
     e.preventDefault()
     const {
       actions, index, pageIndex, paragraphIndex,
-      selection, caretIndex, currentPageNum, currentParagraphNum,
     } = this.props
     const nextCaret = index + 1
     if (e.shiftKey) {
-      const samePara = selection
-        && selection.pageIndex === pageIndex
-        && selection.paragraphIndex === paragraphIndex
-      const sameCaretPara = pageIndex === currentPageNum
-        && paragraphIndex === currentParagraphNum
-      const anchor = (samePara && selection.anchor != null)
-        ? selection.anchor
-        : (sameCaretPara && caretIndex != null ? caretIndex : index)
-      actions.extendSelection({
-        pageIndex,
-        paragraphIndex,
-        caretIndex: nextCaret,
-        anchor,
-      })
+      actions.extendSelection({ pageIndex, paragraphIndex, caretIndex: nextCaret })
       return
     }
     actions.setInsertCaret(pageIndex, paragraphIndex, nextCaret)
@@ -217,16 +190,10 @@ class Syllable extends Component {
 
   render() {
     const {
-      form, value, text, index, pageIndex, paragraphIndex, notes, notesFixed, name, pitch, opts,
-      prevNotes, prevPitch, nextNotes, nextPitch,
-      showCaretBefore, selected,
+      values, value, text, index, pageIndex, paragraphIndex, notesData, showCaretBefore, selected,
     } = this.props
-    const notesData = resolveNotesData({
-      notes, notesFixed, value, name, pitch, opts, prevNotes, prevPitch, nextNotes, nextPitch,
-    })
     const { showDvoeznamennik } = this.props
     const wideNotes = showDvoeznamennik && notesData.length >= 2
-    const values = form && form.paperStyle && form.paperStyle.values
     const fontSize = (values && values.fontSize) || 40
     const textSize = (values && values.textSize) || 16
     const { editing } = this.state
@@ -262,7 +229,7 @@ class Syllable extends Component {
               onClick={e => e.stopPropagation()}
             />
           ) : (
-            <span dangerouslySetInnerHTML={{ __html: text }} />
+            <span>{text}</span>
           )}
         </div>
       </div>
@@ -280,12 +247,8 @@ const mapStateToProps = (state, ownProps) => {
     && ownProps.index < sel.end
   )
   return {
-    form: state.form,
+    values: state.paper.paperStyle,
     showDvoeznamennik: state.paper.showDvoeznamennik,
-    selection: sel,
-    caretIndex: state.paper.caretIndex,
-    currentPageNum: state.paper.currentPageNum,
-    currentParagraphNum: state.paper.currentParagraphNum,
     selected,
   }
 }
@@ -304,27 +267,15 @@ const mapDispatchToProps = dispatch => (
 export default connect(mapStateToProps, mapDispatchToProps)(Syllable)
 
 Syllable.propTypes = {
-  form: PropTypes.object,
+  values: PropTypes.object,
   actions: PropTypes.object,
   value: PropTypes.string,
   text: PropTypes.string,
   index: PropTypes.number,
   pageIndex: PropTypes.number,
   paragraphIndex: PropTypes.number,
-  notes: PropTypes.string,
-  notesFixed: PropTypes.bool,
-  name: PropTypes.string,
-  pitch: PropTypes.string,
-  opts: PropTypes.array,
-  prevNotes: PropTypes.string,
-  prevPitch: PropTypes.string,
-  nextNotes: PropTypes.string,
-  nextPitch: PropTypes.string,
+  notesData: PropTypes.array,
   showDvoeznamennik: PropTypes.bool,
   showCaretBefore: PropTypes.bool,
   selected: PropTypes.bool,
-  selection: PropTypes.object,
-  caretIndex: PropTypes.number,
-  currentPageNum: PropTypes.number,
-  currentParagraphNum: PropTypes.number,
 }

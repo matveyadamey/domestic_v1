@@ -1,12 +1,12 @@
 import React, { Component } from 'react'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { bindActionCreators } from 'redux'
 import { connect } from 'react-redux'
-import { Button, Modal, ModalHeader, ModalBody, ModalFooter } from 'reactstrap' // eslint-disable-line
+import { Button, Modal, ModalHeader, ModalBody, ModalFooter } from 'reactstrap'  
 
 import { hideModalEditText, editText } from '../../actions'
 
-class EditText extends Component { // eslint-disable-line
+class EditText extends Component {  
 
   handleKeyPress = (e) => {
     if (e.key === 'Enter') {
@@ -32,7 +32,7 @@ class EditText extends Component { // eslint-disable-line
         <ModalHeader toggle={this.cancel}>Изменить текст</ModalHeader>
         <ModalBody>
           <p>Введите новый текст и нажмите Enter</p>
-          <form onKeyPress={this.handleKeyPress}> {/* eslint-disable-line */}
+          <form onKeyPress={this.handleKeyPress}> { }
             <input
               type="text"
               name="name"

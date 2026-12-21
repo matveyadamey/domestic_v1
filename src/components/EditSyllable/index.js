@@ -1,5 +1,5 @@
 import React, { Component } from 'react'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { Button, Modal, ModalHeader, ModalBody, ModalFooter } from 'reactstrap'
 import { bindActionCreators } from 'redux'
 import { connect } from 'react-redux'

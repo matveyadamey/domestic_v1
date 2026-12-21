@@ -1,5 +1,5 @@
 import React, { PureComponent } from 'react'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { bindActionCreators } from 'redux'
 import { connect } from 'react-redux'
 import { Button } from 'reactstrap'
@@ -9,7 +9,7 @@ class RemovePageButton extends PureComponent {
   removePage = (e, pageIndex) => {
     const { actions } = this.props
     actions.changePage(pageIndex)
-    actions.toggleModalDeletePage(pageIndex)
+    actions.toggleModalDeletePage(this.props.sheet ? { pageIndex, sheet: this.props.sheet } : pageIndex)
     e.stopPropagation()
   }
 
@@ -33,5 +33,6 @@ export default connect(() => ({}), mapDispatchToProps)(RemovePageButton)
 
 RemovePageButton.propTypes = {
   pageIndex: PropTypes.number,
+  sheet: PropTypes.array,
   actions: PropTypes.object,
 }

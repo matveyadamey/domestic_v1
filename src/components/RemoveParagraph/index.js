@@ -1,12 +1,12 @@
 import React, { Component } from 'react'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { bindActionCreators } from 'redux'
 import { connect } from 'react-redux'
-import { Button, Modal, ModalHeader, ModalBody, ModalFooter } from 'reactstrap' // eslint-disable-line
+import { Button, Modal, ModalHeader, ModalBody, ModalFooter } from 'reactstrap'  
 
 import { hideModalDeleteParagraph, deleteParagraph } from '../../actions'
 
-class RemoveParagraph extends Component { // eslint-disable-line
+class RemoveParagraph extends Component {  
 
   yes = () => {
     const { actions, indexOfDeletingParagraph } = this.props

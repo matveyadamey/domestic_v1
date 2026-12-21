@@ -1,8 +1,11 @@
 import paperReducer from './paperReducer'
+import { addComposition } from '../actions'
 import {
   ADD_SYLLABLE,
   REMOVE_SYLLABLE_BY_INDEX,
   ADD_PAGE,
+  REMOVE_PAGE,
+  REDO,
   CHANGE_PAGE,
   SET_SYLLABLES,
   TOGGLE_SHOW_PAGINATION,
@@ -41,7 +44,6 @@ describe('paperReducer', () => {
     const state = paperReducer(baseState, { type: ADD_SYLLABLE, payload: syllable })
     expect(state.syllables[0][0]).toEqual([syllable])
     expect(state.caretIndex).toBe(1)
-    expect(JSON.parse(localStorage.getItem('pages'))[0][0]).toHaveLength(1)
   })
 
   it('ADD_SYLLABLE inserts at caretIndex', () => {
@@ -107,30 +109,72 @@ describe('paperReducer', () => {
     expect(state.showPagination).toBe(false)
   })
 
-  it('TOGGLE_SHOW_DVOEZNAMENNIK flips flag and persists', () => {
-    localStorage.removeItem('showDvoeznamennik')
+  it('TOGGLE_SHOW_DVOEZNAMENNIK flips the flag and supports undo', () => {
     const on = paperReducer(baseState, { type: TOGGLE_SHOW_DVOEZNAMENNIK })
     expect(on.showDvoeznamennik).toBe(false)
-    expect(localStorage.getItem('showDvoeznamennik')).toBe('false')
+    expect(paperReducer(on, { type: UNDO }).showDvoeznamennik).toBe(true)
     const off = paperReducer(on, { type: TOGGLE_SHOW_DVOEZNAMENNIK })
     expect(off.showDvoeznamennik).toBe(true)
   })
 
-  it('TOGGLE_SHOW_DVOEZNAMENNIK flattens pages for reflow', () => {
-    const a = { type: 'KRUK', value: 'a', text: 'а' }
-    const b = { type: 'KRUK', value: 'b', text: 'б' }
-    const start = {
-      ...baseState,
-      syllables: [[[a]], [[b]]],
-      currentPageNum: 1,
-      currentParagraphNum: 0,
-      caretIndex: 1,
-    }
-    const state = paperReducer(start, { type: TOGGLE_SHOW_DVOEZNAMENNIK })
-    expect(state.syllables).toHaveLength(1)
-    expect(state.syllables[0]).toHaveLength(2)
-    expect(state.currentPageNum).toBe(0)
-    expect(state.caretIndex).toBe(null)
+  it('undoes and redoes a whole composition at the caret and invalidates redo after editing', () => {
+    const a = { type: 'TEXT', text: 'А' }
+    const start = { ...baseState, syllables: [[[a, a]]], caretIndex: 1 }
+    const inserted = paperReducer(start, addComposition({ value: ['X', 'Y'], valueNotes: ['н1', 'м2'] }))
+    expect(inserted.syllables[0][0].map(item => item.notes || item.text)).toEqual(['А', 'н1', 'м2', 'А'])
+    expect(inserted.caretIndex).toBe(3)
+    const undone = paperReducer(inserted, { type: UNDO })
+    expect(undone.syllables).toEqual(start.syllables)
+    expect(undone.caretIndex).toBe(1)
+    expect(paperReducer(undone, { type: REDO }).syllables).toEqual(inserted.syllables)
+    const edited = paperReducer(undone, { type: ADD_SYLLABLE, payload: a })
+    expect(paperReducer(edited, { type: REDO }).syllables).toEqual([[[a, a, a]]])
+  })
+
+  it('deletes only the selected automatic sheet and restores the entire passage on undo', () => {
+    const line = ['А', 'Б', 'В', 'Г'].map(text => ({ type: 'TEXT', text }))
+    const start = { ...baseState, syllables: [[line], [[]]] }
+    const removed = paperReducer(start, { type: REMOVE_PAGE, payload: {
+      pageIndex: 0, sheet: [{ paragraphIndex: 0, start: 1, end: 3 }],
+    } })
+    expect(removed.syllables).toEqual([[[line[0], line[3]]], [[]]])
+    expect(paperReducer(removed, { type: UNDO }).syllables).toEqual(start.syllables)
+  })
+
+  it('selects the appended page when adding from the middle and keeps the active sheet on earlier deletion', () => {
+    const start = { ...baseState, syllables: [[[]], [[]], [[]]], currentPageNum: 1, caretIndex: 1 }
+    const added = paperReducer(start, { type: ADD_PAGE })
+    expect(added.currentPageNum).toBe(3)
+    const item = { type: 'TEXT', text: 'Новый лист' }
+    const written = paperReducer(added, { type: ADD_SYLLABLE, payload: item })
+    const removed = paperReducer(written, { type: REMOVE_PAGE, payload: 0 })
+    expect(removed.currentPageNum).toBe(2)
+    expect(removed.syllables[2][0]).toEqual([item])
+  })
+
+  it('keeps an editable page when removing the first, last or only sheet', () => {
+    const a = { type: 'TEXT', text: 'А' }
+    const b = { type: 'TEXT', text: 'Б' }
+    const start = { ...baseState, syllables: [[[a]], [[b]]], caretIndex: 1 }
+    const first = paperReducer(start, { type: REMOVE_PAGE, payload: 0 })
+    expect(first.currentPageNum).toBe(0)
+    expect(first.syllables).toEqual([[[b]]])
+    expect(first.caretIndex).toBeNull()
+    const last = paperReducer({ ...start, currentPageNum: 1 }, { type: REMOVE_PAGE, payload: 1 })
+    expect(last.currentPageNum).toBe(0)
+    expect(last.syllables).toEqual([[[a]]])
+    const empty = paperReducer(first, { type: REMOVE_PAGE, payload: 0 })
+    expect(paperReducer(empty, { type: ADD_SYLLABLE, payload: a }).syllables).toEqual([[[a]]])
+    expect(paperReducer(empty, { type: UNDO }).syllables).toEqual([[[b]]])
+  })
+
+  it('undoes deletion of the last sign and its paragraph in a single step', () => {
+    const a = { type: 'TEXT', text: 'А' }
+    const start = { ...baseState, syllables: [[[a], [a]]], currentParagraphNum: 1 }
+    const removed = paperReducer(start, { type: REMOVE_SYLLABLE_BY_INDEX, payload: { index: 0 } })
+    expect(removed.syllables).toEqual([[[a]]])
+    expect(removed.currentParagraphNum).toBe(0)
+    expect(paperReducer(removed, { type: UNDO }).syllables).toEqual([[[a], [a]]])
   })
 
   it('UNDO restores previous syllables after ADD_SYLLABLE', () => {

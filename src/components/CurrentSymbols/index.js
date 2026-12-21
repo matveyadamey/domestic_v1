@@ -1,11 +1,11 @@
 import React, { Component } from 'react'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { connect } from 'react-redux'
 
 import { Symbol } from '../../containers'
 import './style.css'
 
-class CurrentSymbols extends Component { //eslint-disable-line
+class CurrentSymbols extends Component {  
   render() {
     const { currentSymbols } = this.props
     return (

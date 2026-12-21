@@ -1,7 +1,4 @@
-// Use CJS/ES5 build — CRA 1 uglify cannot minify the package `es/` (e.g. `**`)
-import { toCanvas } from 'html-to-image/lib'
-import jsPDF from 'jspdf'
-import { saveWithDialog } from './saveFile'
+import { isTauriRuntime, saveWithDialog } from './saveFile'
 
 /** Class names stripped from the capture (UI chrome, not score content). */
 const HIDDEN_UI_CLASSES = [
@@ -57,7 +54,8 @@ function isBlankCapture(page, canvas) {
   return hasContent
 }
 
-function renderPage(page, retry = true) {
+async function renderPage(page, retry = true) {
+  const { toCanvas } = await import('html-to-image')
   return toCanvas(page, {
     pixelRatio: 4,
     backgroundColor: '#ffffff',
@@ -110,10 +108,6 @@ function capturePage(page) {
 }
 
 function pickSaveFile(defaultName) {
-  if (typeof window.showSaveFilePicker !== 'function') {
-    return Promise.resolve(null)
-  }
-
   return window.showSaveFilePicker({
     suggestedName: defaultName,
     types: [
@@ -130,76 +124,50 @@ function pickSaveFile(defaultName) {
   })
 }
 
-function buildPdfFromPages(pages) {
+async function renderRasterPdf(pages) {
+  const { jsPDF } = await import('jspdf')
   const pdf = new jsPDF('p', 'mm', 'a4')
-  const pageWidth = pdf.internal.pageSize.getWidth
-    ? pdf.internal.pageSize.getWidth()
-    : pdf.internal.pageSize.width
-  const pageHeight = pdf.internal.pageSize.getHeight
-    ? pdf.internal.pageSize.getHeight()
-    : pdf.internal.pageSize.height
-
-  let chain = Promise.resolve()
-
-  pages.forEach((page, index) => {
-    chain = chain.then(() => capturePage(page).then((imgData) => {
-      if (index > 0) {
-        pdf.addPage()
-      }
-      pdf.addImage(imgData, 'PNG', 0, 0, pageWidth, pageHeight)
-    }))
-  })
-
-  return chain.then(() => pdf)
+  const { pageSize } = pdf.internal
+  for (const [index, page] of pages.entries()) {
+    const image = await capturePage(page)
+    if (index) pdf.addPage()
+    pdf.addImage(image, 'PNG', 0, 0, pageSize.getWidth(), pageSize.getHeight(), `page-${index}`, 'FAST')
+  }
+  return new Uint8Array(pdf.output('arraybuffer'))
 }
 
 /**
  * Export A4 pages to PDF with a native Save As dialog when available.
  * Browser: dialog first (user gesture), then generate. Tauri: generate, then native dialog.
  */
-export function exportPagesToPdf(defaultName = 'domestikos.pdf') {
+export async function exportPagesToPdf(defaultName = 'domestikos.pdf', waitForLayout, mode = 'vector') {
+  const picker = !isTauriRuntime() && typeof window.showSaveFilePicker === 'function'
+  const handle = picker ? await pickSaveFile(defaultName) : null
+  if (picker && !handle) return null
+
+  const render = mode === 'raster' ? renderRasterPdf : (await import('./vectorPdf')).renderVectorPdf
+  await waitForLayout?.()
+  await document.fonts?.ready
   const pages = Array.from(document.querySelectorAll('.paperArea .a4'))
-  if (!pages.length) {
-    return Promise.reject(new Error('Нет страниц для экспорта'))
+  if (!pages.length) throw new Error('Нет страниц для экспорта')
+  let data
+  try {
+    data = await render(pages)
+  } catch (error) {
+    if (mode === 'raster') throw error
+    if (!window.confirm(`${error.message}\nСохранить PDF как изображение?`)) return null
+    data = await renderRasterPdf(pages)
   }
-
-  const filters = [{ name: 'PDF', extensions: ['pdf'] }]
-  const inTauri = typeof window !== 'undefined' && !!(
-    window.__TAURI_INTERNALS__ || window.__TAURI__ || window.__TAURI_METADATA__
-  )
-
-  if (inTauri) {
-    return buildPdfFromPages(pages).then((pdf) => {
-      const buffer = pdf.output('arraybuffer')
-      return saveWithDialog({
-        defaultName,
-        data: new Uint8Array(buffer),
-        mimeType: 'application/pdf',
-        filters,
-      })
-    })
+  if (handle) {
+    const writable = await handle.createWritable()
+    await writable.write(data)
+    await writable.close()
+    return true
   }
-
-  return pickSaveFile(defaultName).then((fileHandle) => {
-    if (typeof window.showSaveFilePicker === 'function' && fileHandle === null) {
-      return null
-    }
-
-    return buildPdfFromPages(pages).then((pdf) => {
-      const buffer = pdf.output('arraybuffer')
-
-      if (fileHandle) {
-        return fileHandle.createWritable().then((writable) => (
-          Promise.resolve(writable.write(buffer)).then(() => writable.close())
-        ))
-      }
-
-      return saveWithDialog({
-        defaultName,
-        data: new Uint8Array(buffer),
-        mimeType: 'application/pdf',
-        filters,
-      })
-    })
+  return saveWithDialog({
+    defaultName,
+    data,
+    mimeType: 'application/pdf',
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
   })
 }

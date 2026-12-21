@@ -1,15 +1,14 @@
 import React, { Component } from 'react'
 import { connect } from 'react-redux'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { bindActionCreators } from 'redux'
-import { removeSyllablebyIndex, checkParagraphIsEmpty, changePage } from '../../actions'
+import { removeSyllablebyIndex } from '../../actions'
 
 class ButtonRemove extends Component {
-  removeSyllable() {
-    const { actions, index, pageIndex } = this.props
-    actions.changePage(pageIndex)
-    actions.removeSyllablebyIndex(index)
-    actions.checkParagraphIsEmpty()
+  removeSyllable(e) {
+    e.stopPropagation()
+    const { actions, index, pageIndex, paragraphIndex } = this.props
+    actions.removeSyllablebyIndex({ index, pageIndex, paragraphIndex })
   }
   render() {
     const { index, className } = this.props
@@ -22,8 +21,6 @@ class ButtonRemove extends Component {
 const mapDispatchToProps = dispatch => (
   { actions: bindActionCreators({
     removeSyllablebyIndex,
-    changePage,
-    checkParagraphIsEmpty,
   }, dispatch) }
 )
 
@@ -32,6 +29,7 @@ export default connect(() => ({ }), mapDispatchToProps)(ButtonRemove)
 ButtonRemove.propTypes = {
   actions: PropTypes.object,
   index: PropTypes.number,
+  paragraphIndex: PropTypes.number,
   pageIndex: PropTypes.number,
   className: PropTypes.string,
 }

@@ -20,12 +20,15 @@ import {
   DELETE_PARAGRAPH,
   HIDE_MODAL_DELETE_PARAGRAPH,
   SHOW_MODAL_DELETE_PARAGRAPH,
-  CHECK_PARAGRAPH_IS_EMPTY,
+  SET_PAPER_STYLE,
+  SET_STORAGE_ERROR,
   TOGGLE_SHOW_PAGINATION,
   TOGGLE_SHOW_DVOEZNAMENNIK,
   SET_INSERT_CARET,
   TOGGLE_MODAL_DELETE_PAGE,
   UNDO,
+  REDO,
+  ADD_COMPOSITION,
   SET_SELECTION,
   CLEAR_SELECTION,
   EXTEND_SELECTION,
@@ -34,15 +37,15 @@ import {
   PASTE_CLIPBOARD,
   DELETE_SELECTION,
 } from '../constants/'
-import {
-  flattenToOnePage,
-  normalizeSyllables,
-  mergeMelismaParagraphs,
-} from '../utils/paginateOverflow'
+import { DEFAULT_PAPER_STYLE } from '../utils/documentFormat'
+import { withoutSheet } from '../utils/sheetLayout'
 
 const HISTORY_LIMIT = 50
 
 const UNDOABLE = {
+  [ADD_COMPOSITION]: true,
+  [SET_PAPER_STYLE]: true,
+  [TOGGLE_SHOW_PAGINATION]: true,
   [ADD_SYLLABLE]: true,
   [REMOVE_LAST_SYLLABLE]: true,
   [REMOVE_SYLLABLE_BY_INDEX]: true,
@@ -54,7 +57,6 @@ const UNDOABLE = {
   [ADD_PAGE]: true,
   [REMOVE_PAGE]: true,
   [DELETE_PARAGRAPH]: true,
-  [CHECK_PARAGRAPH_IS_EMPTY]: true,
   [TOGGLE_SHOW_DVOEZNAMENNIK]: true,
   [CUT_SELECTION]: true,
   [PASTE_CLIPBOARD]: true,
@@ -77,11 +79,14 @@ export const normalizeSelection = (selection) => {
   }
 }
 
-const cloneDeep = value => JSON.parse(JSON.stringify(value))
-
+// Edits replace only the changed page and paragraph. History shares the rest.
 const takeSnapshot = state => ({
-  // Deep clone — many reducers mutate page arrays in place via shallow Array.from
-  syllables: cloneDeep(state.syllables),
+  documentId: state.documentId,
+  name: state.name,
+  syllables: state.syllables,
+  showDvoeznamennik: state.showDvoeznamennik,
+  showPagination: state.showPagination,
+  paperStyle: state.paperStyle,
   currentPageNum: state.currentPageNum,
   currentParagraphNum: state.currentParagraphNum,
   caretIndex: state.caretIndex,
@@ -102,43 +107,40 @@ const getSelectionSlice = (state) => {
   if (!Array.isArray(para) || sel.start < 0 || sel.end > para.length) return null
   return {
     sel,
-    items: cloneDeep(para.slice(sel.start, sel.end)),
+    items: para.slice(sel.start, sel.end),
   }
 }
 
-const removeSelectionRange = (state) => {
-  const packed = getSelectionSlice(state)
-  if (!packed) return null
-  const { sel, items } = packed
-  const pages = cloneDeep(state.syllables)
-  const para = pages[sel.pageIndex][sel.paragraphIndex]
-  para.splice(sel.start, sel.end - sel.start)
-  pages[sel.pageIndex][sel.paragraphIndex] = para
+function removeRange(syllables, pageIndex, paragraphIndex, start, end) {
+  const pages = syllables.slice()
+  const page = pages[pageIndex].slice()
+  pages[pageIndex] = page
+  const para = page[paragraphIndex].slice()
+  para.splice(start, end - start)
+  if (!para.length && page.length > 1) {
+    page.splice(paragraphIndex, 1)
+  } else {
+    page[paragraphIndex] = para
+  }
   return {
-    items,
     syllables: pages,
-    currentPageNum: sel.pageIndex,
-    currentParagraphNum: sel.paragraphIndex,
-    caretIndex: sel.start,
+    currentPageNum: pageIndex,
+    currentParagraphNum: Math.min(paragraphIndex, page.length - 1),
+    caretIndex: para.length ? start : null,
   }
 }
-
-let document = [[]]
-if (!isNil(localStorage.getItem('pages'))) {
-  document = JSON.parse(localStorage.getItem('pages'))
-}
-
-const storedDvoeznamennik = localStorage.getItem('showDvoeznamennik')
-const initialShowDvoeznamennik = storedDvoeznamennik === null
-  ? true
-  : storedDvoeznamennik === 'true'
 
 const initialState = {
-  syllables: document,
-  currentPageNum: document.length === 0 ? 0 : document.length - 1,
-  currentParagraphNum: isNil(document[document.length - 1]) ? 0 : document[document.length - 1].length === 0 ? 0 : document[document.length - 1].length - 1, // eslint-disable-line
+  documentId: null,
+  name: null,
+  future: [],
+  syllables: [[[]]],
+  currentPageNum: 0,
+  currentParagraphNum: 0,
   showPagination: true,
-  showDvoeznamennik: initialShowDvoeznamennik,
+  showDvoeznamennik: true,
+  paperStyle: DEFAULT_PAPER_STYLE,
+  storageError: null,
   caretIndex: null,
   showModalDeletePage: false,
   past: [],
@@ -156,11 +158,13 @@ const paperReduceCore = (state = initialState, action) => {
 
 
   switch (action.type) {
+    case ADD_COMPOSITION:
     case ADD_SYLLABLE: {
       const raw = action.payload || {}
       // Support { syllable, pageIndex, paragraphIndex, caretIndex } or plain syllable
       const hasNested = raw.syllable && typeof raw.syllable === 'object'
-      const syllable = hasNested ? raw.syllable : raw
+      const items = action.type === ADD_COMPOSITION ? raw : [hasNested ? raw.syllable : raw]
+      if (!items.length) return state
       const pageIdx = hasNested && raw.pageIndex != null ? raw.pageIndex : currentPageNum
       const paraIdx = hasNested && raw.paragraphIndex != null ? raw.paragraphIndex : currentParagraphNum
       const page = syllables[pageIdx]
@@ -171,7 +175,7 @@ const paperReduceCore = (state = initialState, action) => {
       if (isNil(at) || at < 0 || at > len) {
         at = len
       }
-      base.splice(at, 0, syllable)
+      base.splice(at, 0, ...items)
       const newSyllables = Array.from(syllables)
       if (!newSyllables[pageIdx]) {
         newSyllables[pageIdx] = []
@@ -183,13 +187,12 @@ const paperReduceCore = (state = initialState, action) => {
         newSyllables[pageIdx].push([])
       }
       newSyllables[pageIdx][paraIdx] = base
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
       return {
         ...state,
         syllables: newSyllables,
         currentPageNum: pageIdx,
         currentParagraphNum: paraIdx,
-        caretIndex: at + 1,
+        caretIndex: at + items.length,
       }
     }
 
@@ -198,7 +201,6 @@ const paperReduceCore = (state = initialState, action) => {
       const newSyllables = Array.from(syllables)
       newSyllables[currentPageNum] = Array.from(newSyllables[currentPageNum] || [])
       newSyllables[currentPageNum][currentParagraphNum] = paragraphDropRight
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
       return {
         ...state,
         syllables: newSyllables,
@@ -215,22 +217,7 @@ const paperReduceCore = (state = initialState, action) => {
       if (index == null || !Array.isArray(para) || !para[index]) {
         return state
       }
-      const newPara = Array.from(para)
-      newPara.splice(index, 1)
-      const newSyllables = Array.from(syllables)
-      newSyllables[pageIdx] = Array.from(page)
-      newSyllables[pageIdx][paraIdx] = newPara
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
-      // Keep caret in the gap where the item was removed
-      let nextCaret = index
-      if (nextCaret > newPara.length) nextCaret = newPara.length
-      return {
-        ...state,
-        syllables: newSyllables,
-        currentPageNum: pageIdx,
-        currentParagraphNum: paraIdx,
-        caretIndex: nextCaret,
-      }
+      return { ...state, ...removeRange(syllables, pageIdx, paraIdx, index, index + 1) }
     }
 
     case REPEAT_SYLLABLE_BY_INDEX: {
@@ -241,7 +228,6 @@ const paperReduceCore = (state = initialState, action) => {
       const newSyllables = Array.from(syllables)
       newSyllables[currentPageNum] = Array.from(newSyllables[currentPageNum] || [])
       newSyllables[currentPageNum][currentParagraphNum] = newSyllablesWithRepeat
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
       return {
         ...state,
         syllables: newSyllables,
@@ -301,7 +287,6 @@ const paperReduceCore = (state = initialState, action) => {
       const newSyllables = Array.from(syllables)
       newSyllables[currentPageNum] = Array.from(newSyllables[currentPageNum] || [])
       newSyllables[currentPageNum][currentParagraphNum] = currentParagraphWithInsert
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
 
       return {
         ...state,
@@ -317,7 +302,6 @@ const paperReduceCore = (state = initialState, action) => {
       const newSyllables = Array.from(syllables)
       newSyllables[currentPageNum] = Array.from(newSyllables[currentPageNum] || [])
       newSyllables[currentPageNum][currentParagraphNum] = currentParagraphWithChange
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
 
       return {
         ...state,
@@ -346,7 +330,6 @@ const paperReduceCore = (state = initialState, action) => {
       const nextPara = Array.from(para)
       nextPara[editIndex] = { ...para[editIndex], text: newText == null ? '' : newText }
       newSyllables[pageIdx][paraIdx] = nextPara
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
       return {
         ...state,
         syllables: newSyllables,
@@ -357,14 +340,35 @@ const paperReduceCore = (state = initialState, action) => {
       }
     }
 
+    case SET_STORAGE_ERROR:
+      return { ...state, storageError: action.payload }
+
+    case SET_PAPER_STYLE: {
+      const { name, value } = action.payload
+      return { ...state, paperStyle: { ...state.paperStyle, [name]: value } }
+    }
+
     case SET_SYLLABLES: {
-      const syllablesForSetting = action.payload
-      localStorage.setItem('pages', JSON.stringify(syllablesForSetting))
-      const pageCount = Array.isArray(syllablesForSetting) ? syllablesForSetting.length : 0
-      const clampedPage = pageCount === 0
-        ? 0
-        : Math.min(currentPageNum, pageCount - 1)
-      const page = pageCount > 0 ? syllablesForSetting[clampedPage] : null
+      const syllablesForSetting = action.payload.length ? action.payload : [[[]]]
+      const meta = action.meta || {}
+      if (meta.document) {
+        const { paperStyle, showPagination, showDvoeznamennik } = meta.document
+        return {
+          ...state,
+          documentId: meta.document.documentId ?? null,
+          name: meta.document.name ?? null,
+          paperStyle: { ...DEFAULT_PAPER_STYLE, ...paperStyle },
+          showPagination: showPagination == null ? state.showPagination : showPagination,
+          showDvoeznamennik: showDvoeznamennik == null ? state.showDvoeznamennik : showDvoeznamennik,
+          syllables: syllablesForSetting,
+          currentPageNum: 0,
+          currentParagraphNum: 0,
+          caretIndex: null,
+          selection: null,
+        }
+      }
+      const clampedPage = Math.min(currentPageNum, syllablesForSetting.length - 1)
+      const page = syllablesForSetting[clampedPage]
       const paraCount = Array.isArray(page) ? page.length : 0
       const clampedPara = paraCount === 0
         ? 0
@@ -382,31 +386,27 @@ const paperReduceCore = (state = initialState, action) => {
         currentPageNum: clampedPage,
         currentParagraphNum: clampedPara,
         caretIndex: nextCaret,
+        selection: null,
       }
     }
 
-    case ADD_PAGE: {
-      let newPageNum = currentPageNum + 1
-
-      if (syllables.length === 0) { // if first page
-        newPageNum = 0
-      }
-
+    case ADD_PAGE:
       return {
         ...state,
-        currentPageNum: newPageNum,
-        syllables: [...syllables, []],
-        currentParagraphNum: 0, //  to start on new page from first paragraph
-
+        currentPageNum: syllables.length,
+        syllables: [...syllables, [[]]],
+        currentParagraphNum: 0,
+        caretIndex: null,
       }
-    }
 
     case CHANGE_PAGE: {
       const pageIndex = action.payload
-
+      if (pageIndex === currentPageNum || !syllables[pageIndex]) return state
       return {
         ...state,
         currentPageNum: pageIndex,
+        currentParagraphNum: 0,
+        selection: null,
         caretIndex: null,
       }
     }
@@ -417,6 +417,7 @@ const paperReduceCore = (state = initialState, action) => {
       return {
         ...state,
         currentParagraphNum: paragraphIndex,
+        selection: same ? state.selection : null,
         // Keep caret when re-clicking the active paragraph (syllable click stops bubble;
         // empty-area click on same para should not wipe a just-set caret from race)
         caretIndex: same ? state.caretIndex : null,
@@ -435,22 +436,30 @@ const paperReduceCore = (state = initialState, action) => {
     }
 
     case REMOVE_PAGE: {
-      const pageIndex = action.payload
-
-      const newSyllables = Array.from(syllables)
-      newSyllables.splice(pageIndex, 1)
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
-
-      if (pageIndex === currentPageNum) { // if you delete active page
+      const { pageIndex, sheet } = typeof action.payload === 'number'
+        ? { pageIndex: action.payload } : action.payload
+      if (!syllables[pageIndex]) return state
+      const pages = syllables.slice()
+      if (sheet) {
+        pages[pageIndex] = withoutSheet(pages[pageIndex], sheet)
         return {
           ...state,
-          syllables: newSyllables,
-          currentPageNum: pageIndex - 1,
+          syllables: pages,
+          currentPageNum: pageIndex,
+          currentParagraphNum: Math.min(sheet[0].paragraphIndex, Math.max(0, pages[pageIndex].length - 1)),
+          caretIndex: null,
         }
       }
+      pages.splice(pageIndex, 1)
+      if (!pages.length) pages.push([[]])
+      const active = pageIndex === currentPageNum
+      const target = pageIndex < currentPageNum ? currentPageNum - 1 : currentPageNum
       return {
         ...state,
-        syllables: newSyllables,
+        syllables: pages,
+        currentPageNum: Math.min(target, pages.length - 1),
+        currentParagraphNum: active ? 0 : currentParagraphNum,
+        caretIndex: active ? null : state.caretIndex,
       }
     }
 
@@ -462,7 +471,6 @@ const paperReduceCore = (state = initialState, action) => {
         : []
       page.splice(paragraphIndex, 1)
       newSyllables[currentPageNum] = page
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
 
       const nextPara = page.length === 0
         ? 0
@@ -494,55 +502,14 @@ const paperReduceCore = (state = initialState, action) => {
       }
     }
 
-    case CHECK_PARAGRAPH_IS_EMPTY: {
-      if (currentParagraph.length === 0) { // isNil?
-        const newSyllables = Array.from(syllables)
-        newSyllables[currentPageNum].splice(currentParagraphNum, 1)
-        localStorage.setItem('pages', JSON.stringify(newSyllables))
+    case TOGGLE_SHOW_PAGINATION:
+      return { ...state, showPagination: !state.showPagination }
 
-        return {
-          ...state,
-          syllables: newSyllables,
-        }
-      }
-      return state
-    }
-
-    case TOGGLE_SHOW_PAGINATION: {
-      const { showPagination } = state
-      if (showPagination) {
-        return {
-          ...state,
-          showPagination: false,
-        }
-      }
-      return {
-        ...state,
-        showPagination: true,
-      }
-    }
-
-    case TOGGLE_SHOW_DVOEZNAMENNIK: {
-      const next = !state.showDvoeznamennik
-      localStorage.setItem('showDvoeznamennik', String(next))
-      // Staff on/off changes row height — collapse pages so AreaOfSymbols can re-spill
-      const flat = mergeMelismaParagraphs(
-        normalizeSyllables(flattenToOnePage(state.syllables)),
-      )
-      localStorage.setItem('pages', JSON.stringify(flat))
-      return {
-        ...state,
-        showDvoeznamennik: next,
-        syllables: flat,
-        currentPageNum: 0,
-        currentParagraphNum: 0,
-        caretIndex: null,
-      }
-    }
+    case TOGGLE_SHOW_DVOEZNAMENNIK:
+      return { ...state, showDvoeznamennik: !state.showDvoeznamennik }
 
     case TOGGLE_MODAL_DELETE_PAGE: {
       const indexOfDeletingPage = action.payload
-      console.log(state.showModalDeletePage)
       if (state.showModalDeletePage) {
         return {
           ...state,
@@ -575,6 +542,11 @@ const paperReduceCore = (state = initialState, action) => {
       const {
         pageIndex, paragraphIndex, caretIndex, anchor,
       } = action.payload || {}
+      const sameSelection = state.selection?.pageIndex === pageIndex
+        && state.selection.paragraphIndex === paragraphIndex
+      const sameCaret = currentPageNum === pageIndex && currentParagraphNum === paragraphIndex
+      const start = (sameSelection ? state.selection.anchor : null)
+        ?? (sameCaret ? state.caretIndex : null) ?? (caretIndex - 1)
       return {
         ...state,
         currentPageNum: pageIndex,
@@ -583,7 +555,7 @@ const paperReduceCore = (state = initialState, action) => {
         selection: normalizeSelection({
           pageIndex,
           paragraphIndex,
-          anchor,
+          anchor: anchor ?? start,
           focus: caretIndex,
         }),
       }
@@ -598,31 +570,15 @@ const paperReduceCore = (state = initialState, action) => {
       }
     }
 
-    case CUT_SELECTION: {
-      const removed = removeSelectionRange(state)
-      if (!removed) return state
-      localStorage.setItem('pages', JSON.stringify(removed.syllables))
-      return {
-        ...state,
-        syllables: removed.syllables,
-        clipboard: removed.items,
-        currentPageNum: removed.currentPageNum,
-        currentParagraphNum: removed.currentParagraphNum,
-        caretIndex: removed.caretIndex,
-        selection: null,
-      }
-    }
-
+    case CUT_SELECTION:
     case DELETE_SELECTION: {
-      const removed = removeSelectionRange(state)
-      if (!removed) return state
-      localStorage.setItem('pages', JSON.stringify(removed.syllables))
+      const packed = getSelectionSlice(state)
+      if (!packed) return state
+      const { sel, items } = packed
       return {
         ...state,
-        syllables: removed.syllables,
-        currentPageNum: removed.currentPageNum,
-        currentParagraphNum: removed.currentParagraphNum,
-        caretIndex: removed.caretIndex,
+        ...removeRange(syllables, sel.pageIndex, sel.paragraphIndex, sel.start, sel.end),
+        clipboard: action.type === CUT_SELECTION ? items : state.clipboard,
         selection: null,
       }
     }
@@ -637,7 +593,7 @@ const paperReduceCore = (state = initialState, action) => {
       const base = isNil(para) ? [] : Array.from(para)
       let at = state.caretIndex
       if (isNil(at) || at < 0 || at > base.length) at = base.length
-      const insert = cloneDeep(clip)
+      const insert = clip.map(item => ({ ...item }))
       const nextPara = base.slice(0, at).concat(insert, base.slice(at))
       const newSyllables = Array.from(syllables)
       if (!newSyllables[pageIdx]) newSyllables[pageIdx] = []
@@ -646,7 +602,6 @@ const paperReduceCore = (state = initialState, action) => {
         newSyllables[pageIdx].push([])
       }
       newSyllables[pageIdx][paraIdx] = nextPara
-      localStorage.setItem('pages', JSON.stringify(newSyllables))
       return {
         ...state,
         syllables: newSyllables,
@@ -657,20 +612,18 @@ const paperReduceCore = (state = initialState, action) => {
       }
     }
 
-    case UNDO: {
-      const past = Array.isArray(state.past) ? state.past : []
-      if (!past.length) return state
-      const previous = past[past.length - 1]
-      const nextPast = past.slice(0, -1)
-      const restored = cloneDeep(previous.syllables)
-      localStorage.setItem('pages', JSON.stringify(restored))
+    case UNDO:
+    case REDO: {
+      const undoing = action.type === UNDO
+      const source = undoing ? 'past' : 'future'
+      const destination = undoing ? 'future' : 'past'
+      const history = state[source]
+      if (!history?.length) return state
       return {
         ...state,
-        syllables: restored,
-        currentPageNum: previous.currentPageNum,
-        currentParagraphNum: previous.currentParagraphNum,
-        caretIndex: previous.caretIndex,
-        past: nextPast,
+        ...history[history.length - 1],
+        [source]: history.slice(0, -1),
+        [destination]: [...(state[destination] || []), takeSnapshot(state)],
         selection: null,
       }
     }
@@ -681,21 +634,15 @@ const paperReduceCore = (state = initialState, action) => {
 }
 
 export default (state = initialState, action) => {
-  // Selection / copy / undo handled inside core; wrap undoable syllable mutations
-  if (action.type === UNDO
-    || action.type === SET_SELECTION
-    || action.type === CLEAR_SELECTION
-    || action.type === EXTEND_SELECTION
-    || action.type === COPY_SELECTION) {
-    return paperReduceCore(state, action)
-  }
-
   const next = paperReduceCore(state, action)
   if (next === state) return state
 
   const skipHistory = action.meta && action.meta.skipHistory
   const canUndo = UNDOABLE[action.type] && !skipHistory
   const changedDoc = next.syllables !== state.syllables
+    || next.paperStyle !== state.paperStyle
+    || next.showPagination !== state.showPagination
+    || next.showDvoeznamennik !== state.showDvoeznamennik
     || next.currentPageNum !== state.currentPageNum
     || next.currentParagraphNum !== state.currentParagraphNum
 
@@ -703,11 +650,10 @@ export default (state = initialState, action) => {
     return next
   }
 
-  // Don't clear selection that the action itself set; clear after edits
-  const clearSel = action.type !== SET_SELECTION
   return {
     ...next,
     past: pushPast(state),
-    selection: clearSel ? null : next.selection,
+    future: [],
+    selection: null,
   }
 }

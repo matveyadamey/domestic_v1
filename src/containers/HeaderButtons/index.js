@@ -6,9 +6,13 @@ import { Button, Modal, ModalHeader, ModalBody, ModalFooter } from 'reactstrap'
 import { setSyllables, toggleShowDvoeznamennik } from '../../actions'
 import { Help } from './../index'
 import PaperStyle from '../../components/PaperStyle'
+import RecentDocuments from '../../components/RecentDocuments'
 import { exportPagesToPdf } from '../../utils/exportPdf'
 import { prepareLoadedSyllables } from '../../utils/paginateOverflow'
 import { saveWithDialog } from '../../utils/saveFile'
+import { readScore } from '../../utils/documentFormat'
+import { scoreFromPaper } from '../../utils/documentSession'
+import { listBackups, readBackup } from '../../utils/documentStorage'
 import logo from '../../res/kruk.svg'
 import './style.css'
 
@@ -24,6 +28,7 @@ class HeaderButtons extends Component {
       exportingPdf: false,
       showNewDocumentModal: false,
       savingBeforeNew: false,
+      backups: null,
     }
   }
 
@@ -54,6 +59,7 @@ class HeaderButtons extends Component {
 
   handleFile = (e) => {
     const file = e.target.files[0]
+    e.target.value = ''
     if (file) {
       new Promise((resolve, reject) => {
         const reader = new FileReader()
@@ -61,27 +67,44 @@ class HeaderButtons extends Component {
         reader.readAsText(file)
         reader.onerror = reject
       })
-        .then(this.processFileContent)
-        .catch(err => console.log(err))
+        .then(data => this.processFileContent(data, file.name))
+        .catch(err => window.alert(`Не удалось открыть документ. ${err.message || 'Ошибка чтения файла'}`))
       this.closeMenu()
     }
-    e.target.value = ''
   }
 
-  processFileContent = (data) => {
-    const { actions } = this.props
+  processFileContent = (data, name) => {
+    let source
     try {
-      const parsed = JSON.parse(data)
-      const syllablesData = parsed.syllables || parsed
-      if (Array.isArray(syllablesData)) {
-        // One page + drop duplicate kruk glyphs (e.g. «-»/«го» both Подчашие)
-        actions.setSyllables(prepareLoadedSyllables(syllablesData))
-      } else {
-        console.error('Loaded data is not an array:', parsed)
-      }
-    } catch (err) {
-      console.error('Failed to parse JSON:', err)
+      source = JSON.parse(data)
+    } catch (error) {
+      throw new Error('Проверьте формат JSON.')
     }
+    const doc = readScore(source)
+    if (!doc.paperStyle) doc.syllables = prepareLoadedSyllables(doc.syllables)
+    this.replaceDocument({ ...doc, name })
+  }
+
+  replaceDocument = (doc) => {
+    const { paper, actions } = this.props
+    if (paper.storageError && !window.confirm('Автосохранение недоступно. Заменить текущий документ без резервной копии?')) return
+    actions.setSyllables(doc.syllables, { document: doc })
+  }
+
+  openBackups = () => {
+    this.closeMenu()
+    listBackups()
+      .then(backups => this.setState({ backups }))
+      .catch(() => window.alert('Не удалось получить список резервных копий.'))
+  }
+
+  closeBackups = () => this.setState({ backups: null })
+
+  restoreBackup = (id) => {
+    readBackup(id).then((value) => {
+      this.replaceDocument(readScore(value))
+      this.closeBackups()
+    }).catch(() => window.alert('Не удалось восстановить эту копию. Выберите другую версию.'))
   }
 
   downloadFile = () => {
@@ -94,7 +117,7 @@ class HeaderButtons extends Component {
 
   saveCurrentDocument = () => {
     const { paper } = this.props
-    const dataToDownload = JSON.stringify({ syllables: paper.syllables }, null, 2)
+    const dataToDownload = JSON.stringify(scoreFromPaper(paper), null, 2)
     return saveWithDialog({
       defaultName: 'domestikos.json',
       data: dataToDownload,
@@ -114,8 +137,7 @@ class HeaderButtons extends Component {
   }
 
   createEmptyDocument = () => {
-    const { actions } = this.props
-    actions.setSyllables(EMPTY_DOCUMENT)
+    this.replaceDocument({ syllables: EMPTY_DOCUMENT, paperStyle: this.props.paper.paperStyle })
     this.setState({ showNewDocumentModal: false, savingBeforeNew: false })
   }
 
@@ -142,11 +164,11 @@ class HeaderButtons extends Component {
     this.createEmptyDocument()
   }
 
-  exportPdf = () => {
+  exportPdf = (mode = 'vector') => {
     if (this.state.exportingPdf) return
     this.closeMenu()
     this.setState({ exportingPdf: true })
-    exportPagesToPdf('domestikos.pdf')
+    exportPagesToPdf('domestikos.pdf', this.props.waitForLayout, mode)
       .catch((err) => {
         console.error(err)
         window.alert(err.message || 'Не удалось экспортировать PDF')
@@ -198,11 +220,31 @@ class HeaderButtons extends Component {
       exportingPdf,
       showNewDocumentModal,
       savingBeforeNew,
+      backups,
     } = this.state
-    const { showDvoeznamennik, actions } = this.props
+    const { showDvoeznamennik, actions, paper } = this.props
     return (
       <React.Fragment>
         <Help toggle={this.toggleModalHelp} showModalHelp={this.state.showModalHelp} />
+        {paper.storageError && (
+          <div className="storage-warning alert alert-warning" role="alert">{paper.storageError}</div>
+        )}
+        <Modal isOpen={backups !== null} toggle={this.closeBackups}>
+          <ModalHeader toggle={this.closeBackups}>Резервные копии</ModalHeader>
+          <ModalBody>
+            {backups && backups.length ? (
+              <React.Fragment>
+                <p>Выберите версию для восстановления. Она заменит текущий документ.</p>
+                {backups.map(({ id, savedAt }) => (
+                  <Button key={id} color="light" block onClick={() => this.restoreBackup(id)}>
+                    {new Date(savedAt).toLocaleString('ru-RU')} · № {id}
+                  </Button>
+                ))}
+              </React.Fragment>
+            ) : 'Пока нет резервных копий.'}
+          </ModalBody>
+          <ModalFooter><Button color="secondary" onClick={this.closeBackups}>Закрыть</Button></ModalFooter>
+        </Modal>
         <Modal isOpen={showNewDocumentModal} toggle={this.closeNewDocumentModal}>
           <ModalHeader toggle={this.closeNewDocumentModal}>Новый документ</ModalHeader>
           <ModalBody>
@@ -261,7 +303,6 @@ class HeaderButtons extends Component {
           ) : null}
 
           <div className={`app-menu-panel${showMenu ? '' : ' is-hidden'}`}>
-            <div id="hidden-export-container" style={{ display: 'none' }} />
 
             <button
               type="button"
@@ -287,11 +328,21 @@ class HeaderButtons extends Component {
             <button
               type="button"
               className="btn btn-light app-menu-item button-pdf"
-              onClick={this.exportPdf}
+              onClick={() => this.exportPdf()}
               disabled={exportingPdf}
               title="Ctrl+R"
             >
               {exportingPdf ? 'PDF…' : 'Экспорт в PDF'}
+            </button>
+
+            <button type="button" className="btn btn-light app-menu-item button-pdf-raster"
+              onClick={() => this.exportPdf('raster')} disabled={exportingPdf}>
+              PDF как изображение
+            </button>
+
+            <RecentDocuments onOpen={this.replaceDocument} closeMenu={this.closeMenu} />
+            <button type="button" className="btn btn-light app-menu-item" onClick={this.openBackups}>
+              Резервные копии
             </button>
 
             <div className="header-dvoeznamennik custom-control custom-checkbox app-menu-item">
@@ -367,6 +418,7 @@ const mapDispatchToProps = dispatch => ({
 export default connect(mapStateToProps, mapDispatchToProps)(HeaderButtons)
 
 HeaderButtons.propTypes = {
+  waitForLayout: PropTypes.func.isRequired,
   paper: PropTypes.object,
   actions: PropTypes.object,
   showDvoeznamennik: PropTypes.bool,

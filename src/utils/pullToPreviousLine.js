@@ -57,10 +57,9 @@ export function syllableLayoutWidth(el) {
 /**
  * Find .paragraph DOM node for page/paragraph indices.
  */
-export function findParagraphElement(pageIndex, paragraphIndex) {
-  const pages = document.querySelectorAll('.a4')
-  const pageEl = pages[pageIndex]
-  if (!pageEl) return null
-  const paras = pageEl.querySelectorAll('.paragraph')
-  return paras[paragraphIndex] || null
+export function findParagraphElement(pageIndex, paragraphIndex, last = false) {
+  const parts = document.querySelectorAll(
+    `.paragraphWrapper[data-page="${pageIndex}"][data-paragraph="${paragraphIndex}"] > .paragraph`,
+  )
+  return parts[last ? parts.length - 1 : 0] || null
 }

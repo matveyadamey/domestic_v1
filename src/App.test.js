@@ -1,30 +1,20 @@
-jest.mock('file-saver', () => ({ saveAs: jest.fn() }), { virtual: true })
-jest.mock('html-to-image/lib', () => ({
-  toCanvas: jest.fn(),
-}), { virtual: true })
-jest.mock('jspdf', () => {
-  function JsPDF() {
-    this.internal = {
-      pageSize: {
-        getWidth: () => 210,
-        getHeight: () => 297,
-        width: 210,
-        height: 297,
-      },
-    }
-    this.addPage = jest.fn()
-    this.addImage = jest.fn()
-    this.output = jest.fn(() => new ArrayBuffer(8))
-  }
-  return JsPDF
-}, { virtual: true })
-
-import React from 'react'
-import ReactDOM from 'react-dom'
+import React, { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import App from './App'
 
-it('renders without crashing', () => { // eslint-disable-line
+it('opens an editable sheet and the PDF menu', async () => {
   const div = document.createElement('div')
-  ReactDOM.render(<App />, div)
-  ReactDOM.unmountComponentAtNode(div)
+  document.body.appendChild(div)
+  localStorage.setItem('visited', 'true')
+  const root = createRoot(div)
+  try {
+    await act(async () => root.render(<App />))
+    expect(div.querySelector('.a4.activePage .paragraph')).not.toBeNull()
+    await act(async () => div.querySelector('.app-menu-toggle').click())
+    expect(div.querySelector('.app-menu-panel:not(.is-hidden) .button-pdf')).not.toBeNull()
+  } finally {
+    await act(async () => root.unmount())
+    div.remove()
+    localStorage.clear()
+  }
 })

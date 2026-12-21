@@ -1,11 +1,13 @@
 import React from 'react'
-import ReactDOM from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App'
+import App, { store } from './App'
+import { restoreDocument } from './utils/documentSession'
+import Loading from './utils/Loading'
 import { initPreventOverscroll } from './utils/preventOverscroll'
-import registerServiceWorker from './registerServiceWorker'
 
 initPreventOverscroll()
 
-ReactDOM.render(<App />, document.getElementById('root'))
-registerServiceWorker()
+const root = createRoot(document.getElementById('root'))
+root.render(<Loading />)
+restoreDocument(store).then(() => root.render(<App />))

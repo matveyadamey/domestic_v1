@@ -1,94 +1,27 @@
-import React, { Component } from 'react'
-import PropTypes from 'react-proptypes'
-import { Field, reduxForm } from 'redux-form'
-import { bindActionCreators } from 'redux'
-import { connect } from 'react-redux'
-import { filter } from 'lodash'
+import React, { useState } from 'react'
+import { useDispatch } from 'react-redux'
+import { addComposition } from '../../actions'
+import { COMPOSITIONS } from '../../res'
+import EditorSelect from '../EditorSelect'
 import './style.css'
 
-import { RFReactSelect } from '../../utils'
-import { COMPOSITIONS } from '../../res'
+export default function InsertComposition() {
+  const dispatch = useDispatch()
+  const [group, setGroup] = useState(null)
+  const [tone, setTone] = useState(null)
+  const tones = group ? group.value.map(item => ({ label: item.tone, value: item })) : []
 
-import { addSyllable, createToneList, getCompositions } from '../../actions'
-
-class InsertComposition extends Component {
-  changeName = (e) => {
-    const { actions } = this.props
-    actions.getCompositions()
-    actions.createToneList(e.value)
-  }
-
-  changeTone = (e) => {
-    const { actions, compositions } = this.props
-    const composition = filter(compositions, ({ tone }) => tone === e.label)[0]
-    if (!composition || !Array.isArray(composition.value)) return
-    const valueNotes = Array.isArray(composition.valueNotes) ? composition.valueNotes : []
-    composition.value.forEach((item, index) => {
-      const note = valueNotes[index]
-      actions.addSyllable({
-        value: item,
-        text: '-',
-        type: 'KRUK',
-        name: composition.name,
-        notes: (note && note !== '###') ? String(note) : '',
-        // Like kruk2: do not resolve via azbuka — popevka glyphs have other meanings
-        notesFixed: true,
-      })
-    })
-  }
-
-  render() {
-    const { tones } = this.props
-    return (
-      <div className="insertComposition text-left">
-        <h4 className="text-left">Вставить попевку</h4>
-        <div className="field" >
-          <label htmlFor="Name">Название</label>
-          <Field
-            name="name"
-            list="compositions"
-            options={COMPOSITIONS}
-            onChange={this.changeName}
-            component={RFReactSelect}
-            className="input"
-          />
-        </div>
-        <div className="field" >
-          <label htmlFor="Name">Глас</label>
-          <Field
-            name="tone"
-            list="tones"
-            options={tones}
-            onChange={this.changeTone}
-            component={RFReactSelect}
-            className="input"
-          />
-        </div>
-      </div>
-    )
-  }
-}
-
-const InsertCompositionWithForm = reduxForm({
-  form: 'compostitionForInsert',
-})(InsertComposition)
-
-const mapStateToProps = state => ({
-  compositions: state.symbols.compositions,
-  tones: state.symbols.tones,
-})
-
-const mapDispatchToProps = dispatch => ({
-  actions: bindActionCreators({
-    addSyllable,
-    createToneList,
-    getCompositions,
-  }, dispatch) })
-
-export default connect(mapStateToProps, mapDispatchToProps)(InsertCompositionWithForm)
-
-InsertComposition.propTypes = {
-  actions: PropTypes.object,
-  compositions: PropTypes.array,
-  tones: PropTypes.array,
+  return (
+    <div className="insertComposition text-left">
+      <h4 className="text-left">Вставить попевку</h4>
+      <EditorSelect id="composition" label="Название" options={COMPOSITIONS} value={group} onChange={(item) => {
+        setGroup(item)
+        setTone(null)
+      }} />
+      <EditorSelect id="composition-tone" label="Глас" blurInputOnSelect options={tones} value={tone} onChange={(item) => {
+        setTone(item)
+        dispatch(addComposition(item.value))
+      }} />
+    </div>
+  )
 }

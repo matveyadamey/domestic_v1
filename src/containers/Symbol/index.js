@@ -1,5 +1,5 @@
 import React, { Component } from 'react'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { connect } from 'react-redux'
 import { bindActionCreators } from 'redux'
 import { isNil } from 'lodash'
@@ -12,7 +12,7 @@ import {
 import { enrichSyllableWithNotes, getLastKrukFromPaper } from '../../utils/resolveNotes'
 import './style.css'
 
-class Symbol extends Component { // eslint-disable-line
+class Symbol extends Component {  
 
   addSyllable = () => {
     const {

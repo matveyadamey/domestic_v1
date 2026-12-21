@@ -1,0 +1,20 @@
+.recent-document.btn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.recent-document + .recent-document {
+  margin-top: 0.5rem;
+}
+
+.recent-document time {
+  color: #495057;
+  font-size: 0.875rem;
+}

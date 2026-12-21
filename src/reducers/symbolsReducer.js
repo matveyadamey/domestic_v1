@@ -1,4 +1,4 @@
-import { filter, find, clone, difference, uniq, concat } from 'lodash'
+import { filter, find, difference, uniq } from 'lodash'
 import { KRUKI, COMPOSITIONS } from '../res/index'
 
 import {
@@ -34,11 +34,9 @@ const checkError = (symbols) => {
 export default (state = initialState, action) => {
   switch (action.type) {
     case FILTER_SYMBOLS_BY_NAME: {
-      console.log(FILTER_SYMBOLS_BY_NAME)
       const { symbols } = state
       const currentNameOfSymbol = action.payload
       const symbolsFilteredByName = find(symbols, symbol => symbol.label === currentNameOfSymbol)
-      console.log(symbolsFilteredByName)
 
       return {
         ...state,
@@ -48,13 +46,11 @@ export default (state = initialState, action) => {
     }
 
     case FILTER_SYMBOLS_BY_OPTIONS: {
-      console.log(FILTER_SYMBOLS_BY_OPTIONS) // TODO без важности порядка опций
       const { symbols } = state
       const currentOptionsOfSymbol = action.payload
       const symbolsFilteredByOptions = filter(symbols.value, symbol =>
         difference(currentOptionsOfSymbol, symbol.opts).length === 0
         && difference(symbol.opts, currentOptionsOfSymbol).length === 0)
-      console.log(symbolsFilteredByOptions)
       return {
         ...state,
         symbolsFilteredByOptions,
@@ -64,11 +60,9 @@ export default (state = initialState, action) => {
     }
 
     case FILTER_SYMBOLS_BY_PITCH: {
-      console.log(FILTER_SYMBOLS_BY_PITCH)
       const { symbolsFilteredByOptions } = state
       const currentPitchOfSymbol = action.payload
-      const symbolsFilteredByPitch = filter(symbolsFilteredByOptions, ({ pitch }) => pitch === currentPitchOfSymbol) // eslint-disable-line max-len
-      console.log(symbolsFilteredByPitch)
+      const symbolsFilteredByPitch = filter(symbolsFilteredByOptions, ({ pitch }) => pitch === currentPitchOfSymbol)  
 
       return {
         ...state,
@@ -79,13 +73,7 @@ export default (state = initialState, action) => {
     }
 
     case ADD_TEXT_TO_SYLLABLE: {
-      console.log(ADD_TEXT_TO_SYLLABLE)
-      const { symbolsFilteredByPitch } = state
-      const textForInsert = action.payload
-      const symbolWithText = clone(symbolsFilteredByPitch)[0]
-      symbolWithText.text = textForInsert
-      symbolWithText.type = 'KRUK'
-      console.log(symbolWithText)
+      const symbolWithText = { ...state.symbolsFilteredByPitch[0], text: action.payload, type: 'KRUK' }
       return {
         ...state,
         symbolWithText,
@@ -94,13 +82,7 @@ export default (state = initialState, action) => {
 
     case CREATE_OPTIONS_LIST: {
       const { symbols } = state
-      const choosedSymbols = symbols.value
-      let emptyArray = []
-      // map array  of symbols, and in everi item add array of opts to emptyArray
-      choosedSymbols.map((symbol) => { emptyArray = concat(emptyArray, symbol.opts) }) // eslint-disable-line
-      const uniqOptions = uniq(emptyArray) // uniq our array of opts
-      let index = 0
-      const labels = uniqOptions.map(option => ({ value: index++, label: option })) // eslint-disable-line
+      const labels = uniq(symbols.value.flatMap(symbol => symbol.opts)).map((label, value) => ({ value, label }))
 
       return {
         ...state,
@@ -110,12 +92,7 @@ export default (state = initialState, action) => {
 
     case CREATE_PITCH_LIST: {
       const { currentSymbols } = state
-      const choosedSymbols = currentSymbols
-      let emptyArray = []
-      choosedSymbols.map((symbol) => { emptyArray = concat(emptyArray, symbol.pitch) }) // eslint-disable-line
-      const uniqOptions = uniq(emptyArray) // uniq our array of opts
-      let index = 0
-      const labels = uniqOptions.map(pitch => ({ value: index++, label: pitch })) // eslint-disable-line
+      const labels = uniq(currentSymbols.map(symbol => symbol.pitch)).map((label, value) => ({ value, label }))
 
       return {
         ...state,
@@ -124,14 +101,7 @@ export default (state = initialState, action) => {
     }
 
     case CREATE_TONE_LIST: {
-      const currentCompositions = action.payload
-      let emptyArray = []
-      currentCompositions.map((composition) => { emptyArray = concat(emptyArray, composition.tone) }) // eslint-disable-line
-      const uniqTones = uniq(emptyArray) // uniq our array of opts
-      let index = 0
-      const labels = uniqTones.map(tone => ({ value: index++, label: tone })) // eslint-disable-line
-      console.log('CREATE_TONE_LIST')
-      console.log(labels)
+      const labels = uniq(action.payload.map(item => item.tone)).map((label, value) => ({ value, label }))
 
       return {
         ...state,
@@ -141,14 +111,12 @@ export default (state = initialState, action) => {
     }
 
     case GET_SYMBOLS:
-      console.log(GET_SYMBOLS)
       return {
         ...state,
         symbols: KRUKI,
       }
 
     case GET_COMPOSITIONS:
-      console.log(GET_COMPOSITIONS)
       return {
         ...state,
         compositions: COMPOSITIONS,

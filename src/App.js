@@ -1,31 +1,22 @@
 import React from 'react'
-import { createStore } from 'redux'
-import { Route, Router, hashHistory } from 'react-router'
+import { configureStore } from '@reduxjs/toolkit'
 import { Provider } from 'react-redux'
 import rootReducer from './reducers'
+import { autosave } from './utils/documentSession'
 import { Paper } from './components'
 import './App.css'
 import './res/icons/style.css'
 
 
-const history = hashHistory
-/* eslint-disable no-underscore-dangle */
-const store = createStore(
-  rootReducer,
-  window.__REDUX_DEVTOOLS_EXTENSION__ && window.__REDUX_DEVTOOLS_EXTENSION__(),
-)
-/* eslint-enable */
+export const store = configureStore({
+  reducer: rootReducer,
+  middleware: getDefaultMiddleware => getDefaultMiddleware().concat(autosave),
+})
 
 const App = () => (
-  <React.Fragment>
-    <Provider store={store}>
-      <div className="App">
-        <Router history={history}>
-          <Route path="/" component={Paper} />
-        </Router>
-      </div>
-    </Provider>
-  </React.Fragment>
+  <Provider store={store}>
+    <div className="App"><Paper /></div>
+  </Provider>
 )
 
 export default App

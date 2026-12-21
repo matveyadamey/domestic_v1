@@ -1,11 +1,10 @@
 import React, { PureComponent } from 'react'
-import PropTypes from 'react-proptypes'
+import PropTypes from 'prop-types'
 import { connect } from 'react-redux'
 import { bindActionCreators } from 'redux'
 
 import {
   removeSyllablebyIndex,
-  checkParagraphIsEmpty,
   setInsertCaret,
   extendSelection,
 } from '../../actions'
@@ -43,7 +42,6 @@ class Bucvica extends PureComponent {
       pageIndex,
       paragraphIndex,
     })
-    actions.checkParagraphIsEmpty()
   }
 
   placeCaret = (e) => {
@@ -53,24 +51,10 @@ class Bucvica extends PureComponent {
     e.preventDefault()
     const {
       actions, pageIndex, paragraphIndex, index,
-      selection, caretIndex, currentPageNum, currentParagraphNum,
     } = this.props
     const nextCaret = index + 1
     if (e.shiftKey) {
-      const samePara = selection
-        && selection.pageIndex === pageIndex
-        && selection.paragraphIndex === paragraphIndex
-      const sameCaretPara = pageIndex === currentPageNum
-        && paragraphIndex === currentParagraphNum
-      const anchor = (samePara && selection.anchor != null)
-        ? selection.anchor
-        : (sameCaretPara && caretIndex != null ? caretIndex : index)
-      actions.extendSelection({
-        pageIndex,
-        paragraphIndex,
-        caretIndex: nextCaret,
-        anchor,
-      })
+      actions.extendSelection({ pageIndex, paragraphIndex, caretIndex: nextCaret })
       return
     }
     if (actions.setInsertCaret) {
@@ -80,9 +64,8 @@ class Bucvica extends PureComponent {
 
   render() {
     const {
-      form, text, index, showDvoeznamennik, showCaretBefore, selected, topOffset,
+      values, text, index, showDvoeznamennik, showCaretBefore, selected, topOffset,
     } = this.props
-    const values = form && form.paperStyle && form.paperStyle.values
     const fontSize = (values && values.fontSize) || 40
     const bucSizeRaw = Number((values && values.sizeOfBucvica) || 20)
     const bucSize = Math.min(80, Math.max(20, bucSizeRaw))
@@ -151,12 +134,8 @@ const mapStateToProps = (state, ownProps) => {
     && ownProps.index < sel.end
   )
   return {
-    form: state.form,
+    values: state.paper.paperStyle,
     showDvoeznamennik: state.paper.showDvoeznamennik,
-    selection: sel,
-    caretIndex: state.paper.caretIndex,
-    currentPageNum: state.paper.currentPageNum,
-    currentParagraphNum: state.paper.currentParagraphNum,
     selected,
   }
 }
@@ -164,7 +143,6 @@ const mapStateToProps = (state, ownProps) => {
 const mapDispatchToProps = dispatch => ({
   actions: bindActionCreators({
     removeSyllablebyIndex,
-    checkParagraphIsEmpty,
     setInsertCaret,
     extendSelection,
   }, dispatch),
@@ -173,7 +151,7 @@ const mapDispatchToProps = dispatch => ({
 export default connect(mapStateToProps, mapDispatchToProps)(Bucvica)
 
 Bucvica.propTypes = {
-  form: PropTypes.object,
+  values: PropTypes.object,
   actions: PropTypes.object,
   text: PropTypes.string,
   pageIndex: PropTypes.number,
@@ -182,10 +160,6 @@ Bucvica.propTypes = {
   showDvoeznamennik: PropTypes.bool,
   showCaretBefore: PropTypes.bool,
   selected: PropTypes.bool,
-  selection: PropTypes.object,
-  caretIndex: PropTypes.number,
-  currentPageNum: PropTypes.number,
-  currentParagraphNum: PropTypes.number,
   topOffset: PropTypes.string,
 }
 

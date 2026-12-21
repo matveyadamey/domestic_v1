@@ -4,17 +4,13 @@ import { bindActionCreators } from 'redux'
 import { connect } from 'react-redux'
 import {
   undo,
+  redo,
   copySelection,
   cutSelection,
   pasteClipboard,
   clearSelection,
-  checkParagraphIsEmpty,
 } from '../../actions'
 
-/**
- * Global paper shortcuts — mounted from Paper so they work even while
- * AreaOfSymbols is still loading paperStyle.
- */
 class PaperKeyboard extends Component {
   componentDidMount() {
     window.addEventListener('keydown', this.onKeyDown, true)
@@ -26,7 +22,7 @@ class PaperKeyboard extends Component {
 
   shouldIgnore = (el) => {
     if (!el || !el.closest) return false
-    if (el.closest('.syllable-text-edit')) return true
+    if (el.isContentEditable || el.closest('input, textarea, select, [contenteditable="true"]')) return true
     if (el.closest('.modal')) return true
     if (el.closest('.app-menu-panel')) return true
     if (el.closest('.app-settings-panel')) return true
@@ -47,10 +43,11 @@ class PaperKeyboard extends Component {
 
     const { selection, actions } = this.props
 
-    if (this.isModKey(e, 'KeyZ', 'z') && !e.shiftKey) {
+    if (this.isModKey(e, 'KeyZ', 'z') || this.isModKey(e, 'KeyY', 'y')) {
       e.preventDefault()
       e.stopPropagation()
-      actions.undo()
+      if (e.shiftKey || this.isModKey(e, 'KeyY', 'y')) actions.redo()
+      else actions.undo()
       return
     }
 
@@ -67,7 +64,6 @@ class PaperKeyboard extends Component {
       e.preventDefault()
       e.stopPropagation()
       actions.cutSelection()
-      actions.checkParagraphIsEmpty()
       return
     }
 
@@ -101,11 +97,11 @@ const mapStateToProps = state => ({
 const mapDispatchToProps = dispatch => ({
   actions: bindActionCreators({
     undo,
+    redo,
     copySelection,
     cutSelection,
     pasteClipboard,
     clearSelection,
-    checkParagraphIsEmpty,
   }, dispatch),
 })
 

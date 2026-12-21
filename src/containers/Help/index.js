@@ -21,7 +21,7 @@ const Help = ({ showModalHelp, toggle }) => (
     <Modal size="lg" isOpen={showModalHelp} toggle={toggle}>
       <ModalHeader toggle={toggle}>Помощь</ModalHeader>
       <ModalBody>
-        {/* eslint-disable-next-line */}
+        { }
         <h4>Оглавление</h4>
         <ol>
           <li><a href="#add">Вставка крюка</a></li>
@@ -55,6 +55,7 @@ const Help = ({ showModalHelp, toggle }) => (
         <img className="gifImgInModal" src={InsertGif} alt="Вставка крюка в середину" />
 
         <h5><a id="composition">Вставка попевки</a></h5>
+        <p>Ctrl+Z отменяет всю вставку. Ctrl+Y или Ctrl+Shift+Z возвращает её.</p>
         <img className="gifImgInModal" src={CompositionGif} alt="Вставка строк текста, буквиц, и переноса" />
 
         <h5><a id="elements">Вставка строк текста, буквиц, и переноса</a></h5>
@@ -67,6 +68,7 @@ const Help = ({ showModalHelp, toggle }) => (
         <img className="gifImgInModal" src={LoadJsonGif} alt="Загрузка из исходного кода" />
 
         <h5><a id="pdf">Сохранение в PDF</a></h5>
+        <p>Ctrl+R сохраняет PDF со встроенными шрифтами. Если символ не поддерживается, выберите «PDF как изображение».</p>
         <img className="gifImgInModal" src={PDFGif} alt="Сохранение в PDF" />
 
       </ModalBody>

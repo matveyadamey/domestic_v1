@@ -1,6 +1,6 @@
 import { saveAs } from 'file-saver'
 
-function isTauriRuntime() {
+export function isTauriRuntime() {
   return typeof window !== 'undefined' && !!(
     window.__TAURI_INTERNALS__ ||
     window.__TAURI__ ||
@@ -8,13 +8,13 @@ function isTauriRuntime() {
   )
 }
 
-/** Call Tauri IPC without bundling @tauri-apps/* (CRA 1 can't parse their modern JS). */
-function tauriInvoke(cmd, args) {
+/** Use the desktop shell's global API; browser builds don't need Tauri packages. */
+function tauriInvoke(cmd, args, options) {
   const core = window.__TAURI__ && window.__TAURI__.core
   if (!core || typeof core.invoke !== 'function') {
     return Promise.reject(new Error('Tauri core.invoke is not available'))
   }
-  return core.invoke(cmd, args)
+  return core.invoke(cmd, args, options)
 }
 
 function toBytes(data) {
@@ -43,16 +43,14 @@ export function saveWithDialog({
   mimeType = 'application/octet-stream',
   filters,
 }) {
-  const bytes = toBytes(data)
-
   if (isTauriRuntime()) {
-    return saveWithTauri({ defaultName, data, bytes, filters })
+    return saveWithTauri({ defaultName, data, filters })
   }
 
-  return saveWithBrowser({ defaultName, data, bytes, mimeType, filters })
+  return saveWithBrowser({ defaultName, data, mimeType, filters })
 }
 
-function saveWithTauri({ defaultName, data, bytes, filters }) {
+function saveWithTauri({ defaultName, data, filters }) {
   return tauriInvoke('plugin:dialog|save', {
     options: {
       defaultPath: defaultName,
@@ -60,24 +58,14 @@ function saveWithTauri({ defaultName, data, bytes, filters }) {
     },
   }).then((path) => {
     if (!path) return false
-    if (typeof data === 'string') {
-      return tauriInvoke('plugin:fs|write_text_file', {
-        path: path,
-        data: data,
-      }).then(() => true)
-    }
-    const list = []
-    for (let i = 0; i < bytes.length; i += 1) {
-      list.push(bytes[i])
-    }
-    return tauriInvoke('plugin:fs|write_file', {
-      path: path,
-      data: list,
+    // plugin-fs v2 expects a raw IPC body and a URL-encoded path header.
+    return tauriInvoke('plugin:fs|write_file', toBytes(data), {
+      headers: { path: encodeURIComponent(path), options: '{}' },
     }).then(() => true)
   })
 }
 
-function saveWithBrowser({ defaultName, data, bytes, mimeType, filters }) {
+function saveWithBrowser({ defaultName, data, mimeType, filters }) {
   if (typeof window.showSaveFilePicker === 'function') {
     const types = (filters || []).map((f) => {
       const exts = (f.extensions || []).map((e) => (e.startsWith('.') ? e : `.${e}`))
@@ -94,19 +82,17 @@ function saveWithBrowser({ defaultName, data, bytes, mimeType, filters }) {
     }).then((handle) => {
       if (!handle) return false
       return handle.createWritable().then((writable) => (
-        Promise.resolve(writable.write(typeof data === 'string' ? data : bytes))
+        Promise.resolve(writable.write(data))
           .then(() => writable.close())
           .then(() => true)
       ))
     }).catch((err) => {
       if (err && err.name === 'AbortError') return false
-      const blob = new Blob([typeof data === 'string' ? data : bytes], { type: mimeType })
-      saveAs(blob, defaultName)
-      return true
+      throw err
     })
   }
 
-  const blob = new Blob([typeof data === 'string' ? data : bytes], { type: mimeType })
+  const blob = new Blob([data], { type: mimeType })
   saveAs(blob, defaultName)
   return Promise.resolve(true)
 }
