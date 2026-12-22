@@ -85,10 +85,6 @@
 }
 
 .paragraph {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    align-items: flex-start;
     border: solid 1px #fff;
     position: relative;
     /* Fixed content column — every wrapped row starts here */
@@ -115,7 +111,7 @@
     position: relative;
     width: 210mm;
     height: 297mm;
-    overflow: hidden;
+    overflow: clip;
     page-break-before: avoid;
     page-break-after: avoid;
     background: white;
@@ -132,6 +128,13 @@
 
 .paperMargin:hover .page-remove-button {
     display: inline-block;
+}
+
+.paperArea.is-drag-selecting .page-remove-button,
+.paperArea.is-drag-selecting .paragraph-remove-button,
+.paperArea.is-drag-selecting .text-remove-button,
+.paperArea.is-drag-selecting .bucvica-button {
+    visibility: hidden;
 }
 
 .activePage {
@@ -189,10 +192,32 @@
     overflow: visible;
 }
 
-.break-wrap {
+.score-line {
     position: relative;
-    flex: 1 0 100%;
-    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    min-height: 1.5rem;
+}
+
+.score-line .syllable.bucvica {
+    left: calc(-1 * var(--paragraph-gutter));
+}
+
+/* Without a kruk to provide the row height, keep the initial in flex flow. */
+.score-line--initial .syllable.bucvica {
+    position: relative;
+    left: 0;
+    margin-left: calc(-1 * var(--paragraph-gutter));
+    margin-right: 1px;
+    min-height: calc(var(--initial-height) + var(--initial-descent));
+    padding-bottom: var(--initial-descent);
+    justify-content: flex-end;
+}
+
+.score-line--initial .bucvica-letter-glyph {
+    left: 0;
+    right: auto;
 }
 
 .syllable--wide-notes {
@@ -302,17 +327,6 @@
     padding-left: 0.2em;
 }
 
-.break {
-    width: 100%;
-    /* margin-top: 0 !important;
-    margin-bottom: 1 !important; */
-}
-
-.break::before {
-    content: "";
-    flex: auto;
-}
-
 .pagination {
     position: absolute;
     bottom: 10px;
@@ -347,9 +361,6 @@
          page-break-inside: avoid;
      }
 
-     .break {
-        visibility: hidden;
-     }
      .add-page {
         visibility: hidden;
      }

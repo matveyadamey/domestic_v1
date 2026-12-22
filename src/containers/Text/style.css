@@ -4,6 +4,7 @@
 }
 
 .text-line {
+    overflow-wrap: anywhere;
     text-align: left;
     font-family: GrebnevUCS;
     color:red;

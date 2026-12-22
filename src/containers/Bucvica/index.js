@@ -10,7 +10,6 @@ import {
 } from '../../actions'
 
 import InsertCaret from '../../components/InsertCaret'
-import { shouldSuppressItemClick } from '../../utils/paperDragSelect'
 import { syllableSizeStyle } from '../../utils/syllableSize'
 import { legacyGlyphFor } from '../../utils/bucvicaLetters'
 
@@ -45,7 +44,6 @@ class Bucvica extends PureComponent {
   }
 
   placeCaret = (e) => {
-    if (shouldSuppressItemClick()) return
     if (e.target.closest && e.target.closest('.bucvica-button')) return
     e.stopPropagation()
     e.preventDefault()
@@ -85,6 +83,8 @@ class Bucvica extends PureComponent {
         onClick={this.placeCaret}
         style={{
           ...syllableSizeStyle(fontSize),
+          '--initial-height': `${bucSize * 1.2}pt`,
+          '--initial-descent': `${Math.max(0, baselineShiftPt)}pt`,
           ...(topOffset ? { top: topOffset } : null),
         }}
       >

@@ -1,12 +1,3 @@
-/** Suppress item click right after a drag-select (mouseup also fires click). */
-let suppressUntil = 0
-
-export const markDragSelectDone = () => {
-  suppressUntil = Date.now() + 200
-}
-
-export const shouldSuppressItemClick = () => Date.now() < suppressUntil
-
 export const parsePaginateItem = (el) => {
   if (!el || !el.getAttribute) return null
   const pageIndex = parseInt(el.getAttribute('data-page'), 10)

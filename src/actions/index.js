@@ -27,7 +27,7 @@ import {
   REMOVE_PAGE,
   CREATE_TONE_LIST,
   GET_COMPOSITIONS,
-  CHANGE_PARAGRAPH,
+  ADD_PARAGRAPH,
   DELETE_PARAGRAPH,
   SHOW_MODAL_DELETE_PARAGRAPH,
   HIDE_MODAL_DELETE_PARAGRAPH,
@@ -120,7 +120,7 @@ export const createToneList = state => ({ type: CREATE_TONE_LIST, payload: state
 
 export const getCompositions = state => ({ type: GET_COMPOSITIONS, payload: state })
 
-export const changeParagraph = paragraphIndex => ({ type: CHANGE_PARAGRAPH, payload: paragraphIndex })  
+export const addParagraph = () => ({ type: ADD_PARAGRAPH })
 
 export const showModalDeleteParagraph = paragraphIndex => ({ type: SHOW_MODAL_DELETE_PARAGRAPH, payload: paragraphIndex })  
 

@@ -21,6 +21,24 @@ it('moves the lead with a melisma, but permits an oversized chant to span sheets
   expect(read(page, [last])).toEqual([sign('-')])
 })
 
+it('moves the last empty line to the next sheet without duplicating or losing the break', () => {
+  const br = { type: 'BREAK' }
+  const page = [[sign('А'), br, br]]
+  const [head, tail] = splitSheet(page, firstSheet(page), 0, 3)
+  expect(read(page, [head, tail])).toEqual(page[0])
+  expect(splitSheet(page, head, 0, 3)).toBeNull()
+  expect(splitSheet(page, tail, 0, 3)).toBeNull()
+  expect(withoutSheet(page, tail)).toEqual([[sign('А'), br]])
+  expect(withoutSheet(page, head)).toEqual([[]])
+})
+
+it('allows an empty paragraph on the next sheet, but not a phantom row after a sign', () => {
+  const page = [[sign('А')], []]
+  expect(splitSheet(page, firstSheet(page), 0, 1)).toBeNull()
+  const [, tail] = splitSheet(page, firstSheet(page), 1, 0)
+  expect(withoutSheet(page, tail)).toEqual([[sign('А')]])
+})
+
 it('never strands a drop capital or creates an infinite chain of empty sheets', () => {
   const initial = { type: 'BUCVICA', text: 'Б' }
   const page = [[initial, sign('ог'), initial, sign('а')]]

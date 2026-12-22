@@ -24,6 +24,7 @@ export default class Paper extends Component {
   area = React.createRef()
 
   waitForLayout = () => this.area.current.waitForLayout()
+  focusPaper = () => this.area.current.focusPaperArea()
 
   render() {
     return (
@@ -44,7 +45,7 @@ export default class Paper extends Component {
               <InsertComposition />
             </div>
             <div className="control-block control-block-last control-block-fit">
-              <InsertText />
+              <InsertText focusPaper={this.focusPaper} />
             </div>
           </div>
         </div>

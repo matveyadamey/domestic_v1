@@ -1,5 +1,5 @@
 import paperReducer from './paperReducer'
-import { addComposition } from '../actions'
+import { addComposition, addParagraph, deleteParagraph } from '../actions'
 import {
   ADD_SYLLABLE,
   REMOVE_SYLLABLE_BY_INDEX,
@@ -76,6 +76,31 @@ describe('paperReducer', () => {
     expect(state.syllables[0][0]).toHaveLength(1)
     expect(state.syllables[0][0][0].value).toBe('b')
     expect(state.caretIndex).toBe(0)
+  })
+
+  it('creates an editable paragraph immediately and undoes its creation separately from Enter', () => {
+    const title = { type: 'TEXT', text: 'А' }
+    const start = { ...baseState, syllables: [[[title]]], caretIndex: 1 }
+    const added = paperReducer(start, addParagraph())
+    const br = { type: 'BREAK' }
+    const entered = paperReducer(added, { type: ADD_SYLLABLE, payload: br })
+    expect(entered.syllables).toEqual([[[title], [br]]])
+    const empty = paperReducer(entered, { type: UNDO })
+    expect(empty).toMatchObject({ syllables: [[[title], []]], currentParagraphNum: 1, caretIndex: 0 })
+    expect(paperReducer(empty, { type: UNDO })).toMatchObject({
+      syllables: start.syllables, currentParagraphNum: 0, caretIndex: 1,
+    })
+  })
+
+  it('keeps an insertion point after deleting the last paragraph and reopening a legacy empty sheet', () => {
+    const start = { ...baseState, syllables: [[[{ type: 'TEXT', text: 'А' }]]] }
+    const removed = paperReducer(start, deleteParagraph(0))
+    const loaded = paperReducer(start, { type: SET_SYLLABLES, payload: [[]] })
+    for (const paper of [removed, loaded]) {
+      expect(paper.syllables[paper.currentPageNum][paper.currentParagraphNum]).toEqual([])
+      expect(paperReducer(paper, addParagraph()).currentParagraphNum).toBe(1)
+    }
+    expect(paperReducer(removed, { type: UNDO }).syllables).toEqual(start.syllables)
   })
 
   it('ADD_PAGE / CHANGE_PAGE update navigation', () => {

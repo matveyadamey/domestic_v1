@@ -22,25 +22,9 @@ export function countFittingSyllables(widths, freeWidth) {
  */
 export function remainingWidthOnLastRow(paraEl) {
   if (!paraEl) return 0
-  const style = window.getComputedStyle(paraEl)
-  const padLeft = parseFloat(style.paddingLeft) || 0
-  const padRight = parseFloat(style.paddingRight) || 0
-  const contentWidth = paraEl.clientWidth - padLeft - padRight
-  if (contentWidth <= 0) return 0
-
-  const items = Array.from(paraEl.querySelectorAll('[data-paginate-item="1"]'))
-  if (!items.length) return contentWidth
-
-  const paraRect = paraEl.getBoundingClientRect()
-  const tops = items.map(el => el.getBoundingClientRect().top)
-  const lastTop = Math.max(...tops)
-  const lastRow = items.filter((_, i) => Math.abs(tops[i] - lastTop) < 12)
-  if (!lastRow.length) return contentWidth
-
-  const last = lastRow[lastRow.length - 1]
-  const lastRight = last.getBoundingClientRect().right
-  const contentRight = paraRect.left + padLeft + contentWidth
-  return Math.max(0, contentRight - lastRight)
+  const end = paraEl.querySelector('.score-line:last-child > .insert-caret-end')
+  if (!end) return 0
+  return Math.max(0, end.parentElement.getBoundingClientRect().right - end.getBoundingClientRect().left)
 }
 
 /**

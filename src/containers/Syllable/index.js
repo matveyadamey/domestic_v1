@@ -4,13 +4,11 @@ import PropTypes from 'prop-types'
 import { bindActionCreators } from 'redux'
 import MusicStaff from '../../components/MusicStaff'
 import InsertCaret from '../../components/InsertCaret'
-import { shouldSuppressItemClick } from '../../utils/paperDragSelect'
 import { syllableSizeStyle } from '../../utils/syllableSize'
 import { oldSlavonicFromKeyEvent } from '../../utils/bucvicaLetters'
 import {
   editText,
   changePage,
-  changeParagraph,
   setInsertCaret,
   extendSelection,
   addSyllable,
@@ -173,7 +171,6 @@ class Syllable extends PureComponent {
   }
 
   placeCaret = (e) => {
-    if (shouldSuppressItemClick()) return
     if (e.target.closest && e.target.closest('.text')) return
     e.stopPropagation()
     e.preventDefault()
@@ -257,7 +254,6 @@ const mapDispatchToProps = dispatch => (
   { actions: bindActionCreators({
     editText,
     changePage,
-    changeParagraph,
     setInsertCaret,
     extendSelection,
     addSyllable,

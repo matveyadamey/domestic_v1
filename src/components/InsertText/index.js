@@ -4,7 +4,7 @@ import { bindActionCreators } from 'redux'
 import { connect } from 'react-redux'
 import './style.css'
 
-import { changeParagraph, addSyllable } from '../../actions'
+import { addParagraph, addSyllable } from '../../actions'
 import { oldSlavonicFromKeyEvent } from '../../utils/bucvicaLetters'
 
 class InsertText extends Component {
@@ -100,13 +100,8 @@ class InsertText extends Component {
   }
 
   newParagraph = () => {
-    const { actions, syllables, currentPageNum, currentParagraphNum } = this.props
-    if (syllables[currentPageNum][currentParagraphNum] === undefined) {
-      return
-    }
-    const numOfLastParagraphOnPage = syllables[currentPageNum].length - 1
-    const newParagraphNum = numOfLastParagraphOnPage + 1
-    actions.changeParagraph(newParagraphNum)
+    this.props.focusPaper()
+    this.props.actions.addParagraph()
   }
 
   render() {
@@ -189,7 +184,7 @@ const mapStateToProps = state => ({
 })
 const mapDispatchToProps = dispatch => ({
   actions: bindActionCreators({
-    changeParagraph,
+    addParagraph,
     addSyllable,
   },
   dispatch),
@@ -198,6 +193,7 @@ const mapDispatchToProps = dispatch => ({
 export default connect(mapStateToProps, mapDispatchToProps)(InsertText)
 
 InsertText.propTypes = {
+  focusPaper: PropTypes.func.isRequired,
   actions: PropTypes.object,
   currentParagraphNum: PropTypes.number,
   currentPageNum: PropTypes.number,

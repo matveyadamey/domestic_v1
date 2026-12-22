@@ -4,13 +4,19 @@ import { connect } from 'react-redux'
 import ButtonRemove from '../../components/ButtonRemove'
 import InsertCaret from '../../components/InsertCaret'
 import { setInsertCaret, extendSelection } from '../../actions'
-import { shouldSuppressItemClick } from '../../utils/paperDragSelect'
 
 import './style.css'
 
 class Text extends PureComponent {
+  line = React.createRef()
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.text !== this.props.text || prevProps.lineTextSize !== this.props.lineTextSize) {
+      this.line.current.style.removeProperty('--fitted-title-size')
+    }
+  }
+
   placeCaret = (e) => {
-    if (shouldSuppressItemClick()) return
     if (e.target.closest && e.target.closest('.text-remove-button')) return
     e.stopPropagation()
     e.preventDefault()
@@ -40,7 +46,8 @@ class Text extends PureComponent {
       <React.Fragment>
         <div
           className={`text-line${selected ? ' syllable--selected' : ''}`}
-          style={{ fontSize: `${size}pt`, lineHeight: 1.25 }}
+          ref={this.line}
+          style={{ fontSize: `var(--fitted-title-size, ${size}pt)`, lineHeight: 1.25 }}
           data-paginate-item="1"
           data-page={pageIndex}
           data-paragraph={paragraphIndex}

@@ -11,7 +11,6 @@ import {
   removePage,
   addPage,
   removeSyllablebyIndex,
-  changeParagraph,
   setSyllables,
   setInsertCaret,
   addSyllable,
@@ -32,7 +31,6 @@ import {
   findParagraphElement,
 } from '../../utils/pullToPreviousLine'
 import {
-  markDragSelectDone,
   paginateItemFromPoint,
   parsePaginateItem,
 } from '../../utils/paperDragSelect'
@@ -42,15 +40,22 @@ import { RemovePageButton } from '../'
 import './style.css'
 
 class AreaOfSymbols extends Component {
-  state = { layouts: [] }
+  state = { layouts: [], rowEnd: null }
+  activeSheet = React.createRef()
 
-  static getDerivedStateFromProps({ syllables, paperStyle, showDvoeznamennik }, previous) {
+  static getDerivedStateFromProps(props, previous) {
+    const { syllables, paperStyle, showDvoeznamennik } = props
     const restyle = previous.paperStyle !== paperStyle || previous.showDvoeznamennik !== showDvoeznamennik
-    if (!restyle && previous.syllables === syllables) return null
+    if (!restyle && previous.syllables === syllables) {
+      const { rowEnd } = previous
+      if (rowEnd && (props.currentPageNum !== rowEnd.pageIndex || props.currentParagraphNum !== rowEnd.paragraphIndex
+        || props.caretIndex !== rowEnd.index)) return { rowEnd: null }
+      return null
+    }
     const layouts = syllables.map((page, index) => (
       !restyle && previous.syllables[index] === page ? previous.layouts[index] : [firstSheet(page)]
     ))
-    return { layouts, syllables, paperStyle, showDvoeznamennik }
+    return { layouts, syllables, paperStyle, showDvoeznamennik, rowEnd: null }
   }
 
   componentDidMount() {
@@ -59,10 +64,15 @@ class AreaOfSymbols extends Component {
     window.addEventListener('keydown', this.handlePaperKeyDown, true)
   }
 
-  componentDidUpdate(prevProps) {
+  componentDidUpdate(prevProps, prevState) {
     if (prevProps.syllables !== this.props.syllables || prevProps.paperStyle !== this.props.paperStyle
       || prevProps.showDvoeznamennik !== this.props.showDvoeznamennik) {
       this.schedulePaginate()
+    }
+    if (document.activeElement === this.paperAreaEl && (prevProps.caretIndex !== this.props.caretIndex
+      || prevProps.currentParagraphNum !== this.props.currentParagraphNum
+      || prevProps.currentPageNum !== this.props.currentPageNum || prevState.layouts !== this.state.layouts)) {
+      this.activeSheet.current?.querySelector('.insert-caret')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
   }
 
@@ -75,6 +85,7 @@ class AreaOfSymbols extends Component {
   /** Drag across syllables to select a range (same paragraph). */
   handlePaperMouseDown = (e) => {
     if (e.button !== 0) return
+    this.suppressDragClick = false
     if (e.target.closest && (
       e.target.closest('.bucvica-button')
       || e.target.closest('.text-remove-button')
@@ -91,6 +102,7 @@ class AreaOfSymbols extends Component {
 
     e.preventDefault()
 
+    this.paperAreaEl.classList.add('is-drag-selecting')
     this.pointerSelect = {
       pageIndex: start.pageIndex,
       paragraphIndex: start.paragraphIndex,
@@ -110,13 +122,10 @@ class AreaOfSymbols extends Component {
       || hover.pageIndex !== ps.pageIndex
       || hover.paragraphIndex !== ps.paragraphIndex) return
 
-    if (hover.index !== ps.startIndex) {
-      ps.moved = true
-      if (this.paperAreaEl) {
-        this.paperAreaEl.classList.add('is-drag-selecting')
-      }
-    }
-
+    if (!ps.moved && hover.index === ps.startIndex) return
+    if (hover.index === ps.lastIndex) return
+    ps.moved = true
+    ps.lastIndex = hover.index
     const lo = Math.min(ps.startIndex, hover.index)
     const hi = Math.max(ps.startIndex, hover.index)
     this.props.actions.extendSelection({
@@ -138,9 +147,37 @@ class AreaOfSymbols extends Component {
       this.paperAreaEl.classList.remove('is-drag-selecting')
     }
 
-    if (ps && ps.moved) {
-      markDragSelectDone()
+    this.suppressDragClick = ps?.moved
+  }
+
+  // A drag can end on a different child: the following click targets their
+  // common ancestor, not necessarily a syllable. Catch it before bubbling.
+  handlePaperClickCapture = (event) => {
+    if (!this.suppressDragClick) return
+    this.suppressDragClick = false
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  handleLineClick = (event) => {
+    event.stopPropagation()
+    const { clientX, clientY, currentTarget } = event
+    let target
+    for (const slot of currentTarget.children) {
+      const { top, left } = slot.getBoundingClientRect()
+      if (top > clientY) break
+      if (left <= clientX) target = slot
     }
+    if (!target) return
+    const { pageIndex, paragraphIndex, index } = parsePaginateItem(target)
+    const atEnd = target.classList.contains('insert-caret-end')
+    const position = atEnd ? index : index + 1
+    // A soft wrap has two visual positions for the same insertion index.
+    const next = target.nextElementSibling
+    const rowEnd = target.hasAttribute('data-soft-end') || (!atEnd && (!next || next.getBoundingClientRect().top > clientY))
+      ? { pageIndex, paragraphIndex, index: position } : null
+    this.setState({ rowEnd })
+    this.props.actions.setInsertCaret(pageIndex, paragraphIndex, position)
   }
 
   isTypingTarget = (el) => {
@@ -167,20 +204,39 @@ class AreaOfSymbols extends Component {
     return false
   }
 
-  /** All insert slots in the paragraph (0 … length). */
-  getCaretPositions = (paragraph) => {
-    const len = Array.isArray(paragraph) ? paragraph.length : 0
-    const positions = []
-    for (let i = 0; i <= len; i += 1) positions.push(i)
-    return positions
-  }
-
-  snapCaretIndex = (positions, caret) => {
-    if (positions.indexOf(caret) !== -1) return caret
-    for (let i = 0; i < positions.length; i += 1) {
-      if (positions[i] >= caret) return positions[i]
+  // Follow actual flex rows, including wraps and continuations on another sheet.
+  moveVertically = (step) => {
+    const current = this.activeSheet.current?.querySelector('.insert-caret')?.closest('[data-index]')
+    if (!current) return
+    // Walk outward from the caret. Skip glyphs, staff lines and controls,
+    // crossing paragraph and sheet boundaries only when necessary.
+    const walker = document.createTreeWalker(this.paperAreaEl, NodeFilter.SHOW_ELEMENT, (node) => {
+      if (node.hasAttribute('data-index')) return NodeFilter.FILTER_ACCEPT
+      return node.matches('.a4, .page, .paragraphWrapper, .paragraph, .score-line')
+        ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_REJECT
+    })
+    walker.currentNode = current
+    const advance = step < 0 ? 'previousNode' : 'nextNode'
+    const origin = current.getBoundingClientRect()
+    let nearest
+    let rowTop
+    let distance = Infinity
+    for (let slot = walker[advance](); slot; slot = walker[advance]()) {
+      const { top, left } = slot.getBoundingClientRect()
+      if (Math.abs(top - origin.top) < 1) continue
+      if (rowTop == null) rowTop = top
+      if (Math.abs(top - rowTop) >= 1) break
+      const dx = Math.abs(left - origin.left)
+      if (dx < distance) {
+        nearest = slot
+        distance = dx
+      }
     }
-    return positions[positions.length - 1]
+    if (nearest) {
+      const { pageIndex, paragraphIndex, index } = parsePaginateItem(nearest)
+      if (this.state.rowEnd) this.setState({ rowEnd: null })
+      this.props.actions.setInsertCaret(pageIndex, paragraphIndex, index)
+    }
   }
 
   focusPaperArea = () => {
@@ -212,11 +268,7 @@ class AreaOfSymbols extends Component {
     const paragraph = page[currentParagraphNum]
     if (!Array.isArray(paragraph)) return
 
-    const positions = this.getCaretPositions(paragraph)
-    const caret = this.snapCaretIndex(
-      positions,
-      caretIndex == null ? paragraph.length : caretIndex,
-    )
+    const caret = Math.max(0, Math.min(caretIndex ?? paragraph.length, paragraph.length))
 
     if (isEnter) {
       e.preventDefault()
@@ -233,11 +285,9 @@ class AreaOfSymbols extends Component {
 
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       e.preventDefault()
-      const idx = positions.indexOf(caret)
-      const nextIdx = key === 'ArrowLeft'
-        ? Math.max(0, idx - 1)
-        : Math.min(positions.length - 1, idx + 1)
-      const nextCaret = positions[nextIdx]
+      const nextCaret = key === 'ArrowLeft'
+        ? Math.max(0, caret - 1)
+        : Math.min(paragraph.length, caret + 1)
       if (e.shiftKey) {
         const anchor = (selection
           && selection.pageIndex === currentPageNum
@@ -257,42 +307,9 @@ class AreaOfSymbols extends Component {
       return
     }
 
-    if (key === 'ArrowUp') {
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
       e.preventDefault()
-      if (currentParagraphNum > 0) {
-        const prevPara = page[currentParagraphNum - 1]
-        const prevPositions = this.getCaretPositions(prevPara)
-        actions.setInsertCaret(
-          currentPageNum,
-          currentParagraphNum - 1,
-          prevPositions[prevPositions.length - 1],
-        )
-      } else if (currentPageNum > 0) {
-        const prevPage = syllables[currentPageNum - 1]
-        if (!prevPage || !prevPage.length) return
-        const lastParaIdx = prevPage.length - 1
-        const prevPositions = this.getCaretPositions(prevPage[lastParaIdx])
-        actions.setInsertCaret(
-          currentPageNum - 1,
-          lastParaIdx,
-          prevPositions[prevPositions.length - 1],
-        )
-      }
-      return
-    }
-
-    if (key === 'ArrowDown') {
-      e.preventDefault()
-      if (currentParagraphNum < page.length - 1) {
-        const nextPara = page[currentParagraphNum + 1]
-        const nextPositions = this.getCaretPositions(nextPara)
-        actions.setInsertCaret(currentPageNum, currentParagraphNum + 1, nextPositions[0])
-      } else if (currentPageNum < syllables.length - 1) {
-        const nextPage = syllables[currentPageNum + 1]
-        if (!nextPage || !nextPage.length) return
-        const nextPositions = this.getCaretPositions(nextPage[0])
-        actions.setInsertCaret(currentPageNum + 1, 0, nextPositions[0])
-      }
+      this.moveVertically(key === 'ArrowUp' ? -1 : 1)
       return
     }
 
@@ -343,7 +360,11 @@ class AreaOfSymbols extends Component {
 
     const prevPara = syllables[prevPageIdx][prevParaIdx]
     const curPara = syllables[currentPageNum][currentParagraphNum]
-    if (!Array.isArray(prevPara) || !Array.isArray(curPara) || !curPara.length) return
+    if (!Array.isArray(prevPara) || !Array.isArray(curPara)) return
+    if (!curPara.length) {
+      this.applyPullMove(prevPageIdx, prevParaIdx, currentPageNum, currentParagraphNum, 0)
+      return
+    }
 
     const prevEl = findParagraphElement(prevPageIdx, prevParaIdx, true)
     const curEl = findParagraphElement(currentPageNum, currentParagraphNum)
@@ -354,8 +375,8 @@ class AreaOfSymbols extends Component {
     }
 
     const free = remainingWidthOnLastRow(prevEl)
-    const curItems = Array.from(curEl.querySelectorAll('[data-paginate-item="1"]'))
-    const widths = curItems.map(syllableLayoutWidth)
+    const firstLine = curEl.querySelector('.score-line')
+    const widths = Array.from(firstLine.querySelectorAll('.syllable, .text-line'), syllableLayoutWidth)
     let moveCount = countFittingSyllables(widths, free)
 
     // Last visual row is full — pack a new row into the previous paragraph
@@ -367,12 +388,6 @@ class AreaOfSymbols extends Component {
       moveCount = countFittingSyllables(widths, full)
     }
 
-    // Always allow pulling at least one syllable when joining lines
-    if (moveCount <= 0 && curPara.length > 0) {
-      moveCount = 1
-    }
-
-    if (moveCount <= 0) return
     this.applyPullMove(prevPageIdx, prevParaIdx, currentPageNum, currentParagraphNum, moveCount)
   }
 
@@ -385,10 +400,8 @@ class AreaOfSymbols extends Component {
     const curPara = pages[curPageIdx][curParaIdx].slice()
     if (!Array.isArray(prevPara) || !Array.isArray(curPara)) return
 
-    const n = Math.min(moveCount, curPara.length)
-    if (n <= 0) return
-
     const joinAt = prevPara.length
+    const n = !curPara.length || curPara[0].type === 'BREAK' ? 0 : Math.max(1, moveCount)
     const moved = curPara.splice(0, n)
     pages[prevPageIdx][prevParaIdx] = prevPara.concat(moved)
 
@@ -399,6 +412,8 @@ class AreaOfSymbols extends Component {
         pages.splice(curPageIdx, 1)
       }
     } else {
+      // The remaining paragraph boundary replaces the break after the pulled line.
+      if (curPara[0].type === 'BREAK') curPara.shift()
       pages[curPageIdx][curParaIdx] = curPara
     }
 
@@ -457,16 +472,18 @@ class AreaOfSymbols extends Component {
     return this.state.layouts.map((sheets, pageIndex) => sheets.map((sheet, sheetIndex) => {
       const page = syllables[pageIndex]
       const caret = caretIndex ?? page[currentParagraphNum]?.length ?? 0
+      const visualIndex = this.state.rowEnd ? caret - 1 : caret
       const active = pageIndex === currentPageNum && (
         !page[currentParagraphNum] ? sheetIndex === sheets.length - 1 : sheet.some(part => (
-          part.paragraphIndex === currentParagraphNum && caret >= part.start
-          && (caret < part.end || part.end === page[currentParagraphNum].length)
+          part.paragraphIndex === currentParagraphNum && visualIndex >= part.start
+          && (visualIndex < part.end || !part.continues)
         ))
       )
       const last = sheet[sheet.length - 1]
       return (
         <div key={`${pageIndex}:${sheetIndex}`} className={active ? 'a4 activePage' : 'a4'}
           data-page={pageIndex} data-sheet={sheetIndex}
+          ref={active ? this.activeSheet : null}
           onClick={() => last
             ? actions.setInsertCaret(pageIndex, last.paragraphIndex, last.end)
             : actions.changePage(pageIndex)}>
@@ -479,6 +496,8 @@ class AreaOfSymbols extends Component {
                 pageIndex={pageIndex}
                 paragraph={page[part.paragraphIndex]}
                 caret={active && part.paragraphIndex === currentParagraphNum ? caret : null}
+                caretAtRowEnd={active && part.paragraphIndex === currentParagraphNum && !!this.state.rowEnd}
+                onLineClick={this.handleLineClick}
                 actions={actions}
                 staff={showDvoeznamennik}
                 style={paperStyle}
@@ -501,6 +520,7 @@ class AreaOfSymbols extends Component {
     return (
       <div
         className="paperArea"
+        onClickCapture={this.handlePaperClickCapture}
         tabIndex={-1}
         ref={(el) => { this.paperAreaEl = el }}
         onMouseDown={(e) => {
@@ -552,7 +572,6 @@ const mapDispatchToProps = dispatch => (
     removePage,
     addPage,
     removeSyllablebyIndex,
-    changeParagraph,
     setSyllables,
     setInsertCaret,
     addSyllable,

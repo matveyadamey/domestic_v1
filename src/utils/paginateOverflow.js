@@ -9,8 +9,8 @@ import { applyCompositionNotesToParagraph } from './resolveNotes'
 
 const FOOTER_RESERVE_PX = 44
 const OVERFLOW_TOLERANCE_PX = 24
-/** Cluster syllables on the same flex wrap row (tops align under flex-start). */
-const ROW_TOP_TOLERANCE_PX = 28
+// Flex-start aligns tops exactly; a short empty line is still a separate row.
+const ROW_TOP_TOLERANCE_PX = 1
 
 function pageContentLimit(pageEl) {
   const pageRect = pageEl.getBoundingClientRect()
@@ -62,23 +62,42 @@ export function mergeMelismaParagraphs(syllables) {
   return pages
 }
 
+function fitTitle(item, limit) {
+  let high = parseFloat(window.getComputedStyle(item).fontSize)
+  let low = 0
+  while (high - low > 0.1) {
+    const size = (low + high) / 2
+    item.style.setProperty('--fitted-title-size', `${size}px`)
+    if (item.getBoundingClientRect().bottom > limit) high = size
+    else low = size
+  }
+  item.style.setProperty('--fitted-title-size', `${low}px`)
+}
+
 export function findSpillElement(pageEl) {
   if (!pageEl) return null
 
   const items = pageEl.querySelectorAll('[data-paginate-item="1"]')
-  if (items.length < 2) return null
+  if (!items.length) return null
   const limit = pageContentLimit(pageEl) + OVERFLOW_TOLERANCE_PX
   // Flex rows follow source order. Stop at the first overflow, without
   // sorting or re-measuring the rest of a long paragraph.
+  let firstRow
   let row
   let rowTop
   for (const item of items) {
+    if (item.classList.contains('bucvica') && !item.parentElement.classList.contains('score-line--initial')) continue
     const { top, bottom } = item.getBoundingClientRect()
     if (!row || Math.abs(top - rowTop) >= ROW_TOP_TOLERANCE_PX) {
       row = item
       rowTop = top
+      firstRow ??= row
     }
-    if (bottom > limit) return row === items[0] ? null : row
+    if (bottom <= limit) continue
+    if (row !== firstRow) return row
+    // An indivisible first row cannot spill to another empty sheet. Fit a
+    // multiline title to A4, then keep looking for the next row to move.
+    if (item.classList.contains('text-line')) fitTitle(item, limit)
   }
 
   return null

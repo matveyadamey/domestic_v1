@@ -3,44 +3,61 @@ import { Bucvica, Syllable, Text } from '../../containers'
 import { Paragraph, RemoveParagraphButton, InsertCaret } from '../index'
 import { resolveParagraphMusic } from '../../utils/resolveNotes'
 
-// Positions refer to the logical paragraph, including when a sheet starts
-// inside an equality chain or a composition. Resolve the whole paragraph once.
-function ScoreFragment({ paragraph, pageIndex, paragraphIndex, start, end, caret, actions, staff, style }) {
+// A BREAK ends a flex container, not a row of its own. Its insertion slot
+// belongs to the preceding line; the next slot starts at the left margin.
+function ScoreFragment({ paragraph, pageIndex, paragraphIndex, start, end, continues, caret, caretAtRowEnd,
+  onLineClick, actions, staff, style }) {
   const music = staff ? resolveParagraphMusic(paragraph) : null
-  const nodes = []
-  let titles = 0
-  let beforeFirstKruk = true
-  for (let index = start; index < end; index += 1) {
-    const { type, text, value } = paragraph[index]
-    const position = { pageIndex, paragraphIndex, index, showCaretBefore: caret === index }
-    if (type === 'TEXT') {
-      if (beforeFirstKruk) titles += 1
-      nodes.push(<Text key={index} {...position} text={text} />)
-    } else if (type === 'BUCVICA') {
-      // A capital floats in the gutter, below all leading title rows.
-      let rows = titles
-      if (beforeFirstKruk) {
-        for (let i = index + 1; i < end && paragraph[i].type !== 'KRUK'; i += 1) {
-          if (paragraph[i].type === 'TEXT') rows += 1
+  const lines = []
+  let lineStart = start
+  for (let stop = start; stop <= end; stop += 1) {
+    const hasBreak = stop < end
+    if (hasBreak && paragraph[stop].type !== 'BREAK') continue
+    // The following line already starts on the next physical sheet.
+    if (!hasBreak && lineStart === end && continues) break
+
+    const nodes = []
+    let titleRows
+    let standaloneInitial = false
+    for (let index = lineStart; index < stop; index += 1) {
+      const { type, text, value } = paragraph[index]
+      const position = { pageIndex, paragraphIndex, index, showCaretBefore: !caretAtRowEnd && caret === index }
+      if (type === 'TEXT') {
+        nodes.push(<Text key={index} {...position} text={text} />)
+      } else if (type === 'BUCVICA') {
+        if (titleRows == null) {
+          titleRows = 0
+          let i = lineStart
+          for (; i < stop && paragraph[i].type !== 'KRUK'; i += 1) {
+            if (paragraph[i].type === 'TEXT') titleRows += 1
+          }
+          standaloneInitial = i === stop
         }
+        const topOffset = titleRows && !standaloneInitial
+          ? `calc(${titleRows * style.lineTextSize * 1.25}pt + ${titleRows * style.titleBannersGap}px)` : ''
+        nodes.push(<Bucvica key={index} {...position} text={text} topOffset={topOffset} />)
+      } else if (type === 'KRUK') {
+        nodes.push(<Syllable key={index} {...position} text={text} value={value} notesData={music?.[index]} />)
       }
-      const topOffset = rows ? `calc(${rows * style.lineTextSize * 1.25}pt + ${rows * style.titleBannersGap}px)` : ''
-      nodes.push(<Bucvica key={index} {...position} text={text} topOffset={topOffset} />)
-    } else if (type === 'KRUK') {
-      beforeFirstKruk = false
-      nodes.push(<Syllable key={index} {...position} text={text} value={value} notesData={music?.[index]} />)
-    } else if (type === 'BREAK') {
-      nodes.push(
-        <div className="break-wrap" key={index} data-page={pageIndex} data-paragraph={paragraphIndex}
-          data-index={index} data-paginate-item="1" onClick={(event) => {
-            event.stopPropagation()
-            actions.setInsertCaret(pageIndex, paragraphIndex, index + 1)
-          }}>
-          {caret === index && <InsertCaret active />}
-          <hr className="break" />
-        </div>,
-      )
+      if (caretAtRowEnd && caret === index + 1) {
+        nodes.push(
+          <div key="row-end" className="insert-caret-end" data-soft-end data-page={pageIndex} data-paragraph={paragraphIndex}
+            data-index={caret}><InsertCaret active /></div>,
+        )
+      }
     }
+    lines.push(
+      <div className={standaloneInitial ? 'score-line score-line--initial' : 'score-line'} key={lineStart} onClick={onLineClick}>
+        {nodes}
+        {(hasBreak || !continues) && (
+          <div className="insert-caret-end" data-page={pageIndex} data-paragraph={paragraphIndex}
+            data-index={stop} data-paginate-item={lineStart === stop ? '1' : undefined}>
+            {!caretAtRowEnd && caret === stop && <InsertCaret active />}
+          </div>
+        )}
+      </div>,
+    )
+    lineStart = stop + 1
   }
   return (
     <div className="paragraphWrapper" data-page={pageIndex} data-paragraph={paragraphIndex}>
@@ -53,8 +70,7 @@ function ScoreFragment({ paragraph, pageIndex, paragraphIndex, start, end, caret
         }}
         showDvoeznamennik={staff}
       >
-        {nodes}
-        {caret === end && <span className="insert-caret-end"><InsertCaret active /></span>}
+        {lines}
       </Paragraph>
     </div>
   )

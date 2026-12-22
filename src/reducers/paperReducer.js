@@ -16,7 +16,7 @@ import {
   ADD_PAGE,
   CHANGE_PAGE,
   REMOVE_PAGE,
-  CHANGE_PARAGRAPH,
+  ADD_PARAGRAPH,
   DELETE_PARAGRAPH,
   HIDE_MODAL_DELETE_PARAGRAPH,
   SHOW_MODAL_DELETE_PARAGRAPH,
@@ -56,6 +56,7 @@ const UNDOABLE = {
   [SET_SYLLABLES]: true,
   [ADD_PAGE]: true,
   [REMOVE_PAGE]: true,
+  [ADD_PARAGRAPH]: true,
   [DELETE_PARAGRAPH]: true,
   [TOGGLE_SHOW_DVOEZNAMENNIK]: true,
   [CUT_SELECTION]: true,
@@ -349,7 +350,10 @@ const paperReduceCore = (state = initialState, action) => {
     }
 
     case SET_SYLLABLES: {
-      const syllablesForSetting = action.payload.length ? action.payload : [[[]]]
+      const pages = action.payload.length ? action.payload : [[[]]]
+      // Older saves can contain a sheet whose last paragraph was deleted.
+      const syllablesForSetting = pages.some(page => !page.length)
+        ? pages.map(page => page.length ? page : [[]]) : pages
       const meta = action.meta || {}
       if (meta.document) {
         const { paperStyle, showPagination, showDvoeznamennik } = meta.document
@@ -411,16 +415,14 @@ const paperReduceCore = (state = initialState, action) => {
       }
     }
 
-    case CHANGE_PARAGRAPH: {
-      const paragraphIndex = action.payload
-      const same = paragraphIndex === currentParagraphNum
+    case ADD_PARAGRAPH: {
+      const pages = syllables.slice()
+      pages[currentPageNum] = [...currentPageSyllables, []]
       return {
         ...state,
-        currentParagraphNum: paragraphIndex,
-        selection: same ? state.selection : null,
-        // Keep caret when re-clicking the active paragraph (syllable click stops bubble;
-        // empty-area click on same para should not wipe a just-set caret from race)
-        caretIndex: same ? state.caretIndex : null,
+        syllables: pages,
+        currentParagraphNum: currentPageSyllables.length,
+        caretIndex: 0,
       }
     }
 
@@ -470,11 +472,11 @@ const paperReduceCore = (state = initialState, action) => {
         ? Array.from(newSyllables[currentPageNum])
         : []
       page.splice(paragraphIndex, 1)
+      if (!page.length) page.push([])
       newSyllables[currentPageNum] = page
 
-      const nextPara = page.length === 0
-        ? 0
-        : Math.min(currentParagraphNum, page.length - 1)
+      const nextPara = paragraphIndex < currentParagraphNum
+        ? currentParagraphNum - 1 : Math.min(currentParagraphNum, page.length - 1)
 
       return {
         ...state,
